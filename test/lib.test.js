@@ -702,6 +702,19 @@ describe("sharedViaAttribution / viaAttributionIn", () => {
     expect(range("via @desk")).toBeNull();
   });
 
+  it("takes a link or a hashtag only where parseFacets ends one", () => {
+    const before = ["##", "#", "https://[HOST]", "HTTPS://example.org", "https://example.org.", "#a#b", "https://example.org", "#music", "#音楽", "x https://example.org/a?b=c"];
+    for (const words of before) {
+      const facets = parseFacets(words).filter((f) => f.features[0].$type !== FACET_MENTION);
+      const linkOrTagAtEnd = facets.some((f) => f.index.byteEnd === utf8ByteLength(words));
+      expect([words, range(`${words} via @desk`) !== null]).toEqual([words, linkOrTagAtEnd]);
+    }
+    expect(range("## via @desk")).toBeNull();
+    expect(range("https://[HOST] via @desk")).toBeNull();
+    expect(range("HTTPS://example.org via @desk")).toBeNull();
+    expect(range("#音楽 via @desk")).toBe("via @desk");
+  });
+
   it("finds no form when the mention has none", () => {
     expect(range(`${SHARED} @YouTube`)).toBeNull();
   });

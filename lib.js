@@ -148,6 +148,10 @@ const URL_RE = /https?:\/\/[^\s\])<>]+/;
 const URL_RE_GLOBAL = new RegExp(URL_RE.source, "g");
 const TRAILING_PUNCT_RE = /[.,;:!?)]+$/;
 
+// A hashtag as parseFacets links it: (start-of-string | whitespace) followed by # and the characters up to the
+// next whitespace, "#" or ideographic space
+const HASHTAG_RE_GLOBAL = /(^|\s)(#([^\s#　]+))/gm;
+
 function cleanUrlMatch(raw) {
   return raw.replace(TRAILING_PUNCT_RE, "");
 }
@@ -211,7 +215,7 @@ function parseFacets(text) {
   }
 
   // Hashtag detection: (start-of-string | whitespace) followed by #tag
-  const hashtagRegex = /(^|\s)(#([^\s#\u3000]+))/gm;
+  const hashtagRegex = new RegExp(HASHTAG_RE_GLOBAL.source, HASHTAG_RE_GLOBAL.flags);
   while ((match = hashtagRegex.exec(text)) !== null) {
     const tagStart = match.index + match[1].length;
     const fullTag = match[2]; // #tag
@@ -328,9 +332,25 @@ function withViaAttribution(text, mention) {
 }
 
 /**
+ * Whether `text` ends where a link or a hashtag ends, as parseFacets finds them (URL_RE without trailing
+ * punctuation, HASHTAG_RE_GLOBAL).
+ * @param {string} text
+ * @returns {boolean}
+ */
+function endsWithLinkOrTag(text) {
+  for (const match of text.matchAll(URL_RE_GLOBAL)) {
+    if (match.index + cleanUrlMatch(match[0]).length === text.length) return true;
+  }
+  for (const match of text.matchAll(HASHTAG_RE_GLOBAL)) {
+    if (match.index + match[1].length + match[2].length === text.length) return true;
+  }
+  return false;
+}
+
+/**
  * The range of the "via @name" X adds after the shared link and its hashtags, when `mention` is its name:
- * the range withViaAttribution gives, when it is wider than the mention and the word before it is a URL or a hashtag.
- * Null otherwise.
+ * the range withViaAttribution gives, when it is wider than the mention and the text before it (whitespace aside)
+ * ends with a link or a hashtag (endsWithLinkOrTag). Null otherwise.
  * @param {string} text
  * @param {{ start: number, end: number }} mention - a range from findMentions
  * @returns {{ start: number, end: number }|null}
@@ -338,8 +358,7 @@ function withViaAttribution(text, mention) {
 function sharedViaAttribution(text, mention) {
   const range = withViaAttribution(text, mention);
   if (range.start === mention.start && range.end === mention.end) return null;
-  const word = text.slice(0, range.start).trimEnd().split(/\s/).pop();
-  return /^https?:\/\/\S+$/.test(word) || /^#\S+$/.test(word) ? range : null;
+  return endsWithLinkOrTag(text.slice(0, range.start).trimEnd()) ? range : null;
 }
 
 /**
