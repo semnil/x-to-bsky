@@ -278,7 +278,7 @@ const VIA_ATTRIBUTION_FORMS = [
   ["qua ", ""], // vi, vi (earlier client)
   ["sa pamamagitan ng ", ""], // fil (earlier client)
   ["trí ", ""], // ga (earlier client)
-  ["via ", ""], // da, de, en, en-gb, fil, fr, it, nl, no, pt, sv, ca (earlier client), da (earlier client), de (earlier client), en-GB (earlier client), fr (earlier client), it (earlier client), nb (earlier client), nl (earlier client), pt (earlier client), sv (earlier client)
+  ["via ", ""], // da, de, en, en-gb, fil, fr, it, nl, no, pt, sv, ca (earlier client), da (earlier client), de (earlier client), en-GB (earlier client), en (earlier client), fr (earlier client), it (earlier client), nb (earlier client), nl (earlier client), pt (earlier client), sv (earlier client)
   ["vía ", ""], // es, gl (earlier client)
   ["μέσω ", ""], // el, el (earlier client)
   ["преко ", ""], // sr
