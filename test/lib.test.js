@@ -13,6 +13,10 @@ import {
   parseFacets,
   findMentions,
   removeMentions,
+  VIA_ATTRIBUTION_FORMS,
+  withViaAttribution,
+  sharedViaAttribution,
+  viaAttributionIn,
   extractFirstUrl,
   calcCoverRect,
   isPublicHttpUrl,
@@ -611,6 +615,116 @@ describe("removeMentions", () => {
 
   it("leaves an empty string when the text is only the mention", () => {
     expect(remove("@ghost", ["ghost"])).toBe("");
+  });
+});
+
+describe("withViaAttribution", () => {
+  const SHARED = "Title https://youtu.be/abc";
+  const remove = (text, handles) =>
+    removeMentions(
+      text,
+      findMentions(text)
+        .filter((m) => handles.includes(m.handle))
+        .map((m) => withViaAttribution(text, m)),
+    );
+
+  it("lists [before, after] pairs of strings without @", () => {
+    expect(VIA_ATTRIBUTION_FORMS.length).toBeGreaterThan(0);
+    for (const form of VIA_ATTRIBUTION_FORMS) {
+      expect(form).toHaveLength(2);
+      for (const words of form) {
+        expect(typeof words).toBe("string");
+        expect(words).not.toContain("@");
+      }
+      expect(form.join("")).not.toBe("");
+    }
+  });
+
+  it("removes every form with its mention at the end of a shared post", () => {
+    for (const [prefix, suffix] of VIA_ATTRIBUTION_FORMS) {
+      expect(remove(`${SHARED} ${prefix}@YouTube${suffix}`, ["YouTube"])).toBe(SHARED);
+    }
+  });
+
+  it("removes the English and Japanese forms", () => {
+    expect(remove(`${SHARED} via @YouTube`, ["YouTube"])).toBe(SHARED);
+    expect(remove(`${SHARED} @YouTubeより`, ["YouTube"])).toBe(SHARED);
+    expect(remove(`${SHARED} @YouTubeさん経由`, ["YouTube"])).toBe(SHARED);
+  });
+
+  it("removes the form after hashtags and before trailing whitespace", () => {
+    expect(remove(`${SHARED} #music via @YouTube`, ["YouTube"])).toBe(`${SHARED} #music`);
+    expect(remove(`${SHARED} via @YouTube  \n`, ["YouTube"])).toBe(`${SHARED}\n`);
+  });
+
+  it("removes a form that is the whole text", () => {
+    expect(remove("via @YouTube", ["YouTube"])).toBe("");
+  });
+
+  it("removes only the mention when the form is not at the end", () => {
+    expect(remove(`via @YouTube ${SHARED}`, ["YouTube"])).toBe(`via ${SHARED}`);
+    expect(remove(`${SHARED} @YouTubeより、見てね`, ["YouTube"])).toBe(`${SHARED} より、見てね`);
+  });
+
+  it("removes only the mention when the words around it differ from every form", () => {
+    expect(remove(`${SHARED} @YouTubeよりも`, ["YouTube"])).toBe(`${SHARED} よりも`);
+    expect(remove(`${SHARED} thanks @YouTube`, ["YouTube"])).toBe(`${SHARED} thanks`);
+    expect(remove(`${SHARED} Via @YouTube`, ["YouTube"])).toBe(`${SHARED} Via`);
+  });
+
+  it("removes only the mention when the words before it end a longer word", () => {
+    expect(remove(`${SHARED} obvia @YouTube`, ["YouTube"])).toBe(`${SHARED} obvia`);
+  });
+
+  it("returns the range of the mention when no form matches", () => {
+    const text = "hello @ghost";
+    const [mention] = findMentions(text);
+    expect(withViaAttribution(text, mention)).toEqual({ start: mention.start, end: mention.end });
+  });
+});
+
+describe("sharedViaAttribution / viaAttributionIn", () => {
+  const SHARED = "Title https://youtu.be/abc";
+  const range = (text) => {
+    const r = sharedViaAttribution(text, findMentions(text).at(-1));
+    return r && text.slice(r.start, r.end);
+  };
+
+  it("finds a form right after a URL or a hashtag", () => {
+    expect(range(`${SHARED} via @YouTube`)).toBe("via @YouTube");
+    expect(range(`${SHARED} #music #live @YouTubeより`)).toBe("@YouTubeより");
+  });
+
+  it("finds no form after a word that is not a URL or a hashtag", () => {
+    expect(range("Contact us via @desk")).toBeNull();
+    expect(range("Ảnh chụp hôm qua @desk")).toBeNull();
+    expect(range(`${SHARED} yesterday qua @desk`)).toBeNull();
+    expect(range("via @desk")).toBeNull();
+  });
+
+  it("takes a link or a hashtag only where parseFacets ends one", () => {
+    const before = ["##", "#", "https://[HOST]", "HTTPS://example.org", "https://example.org.", "#a#b", "https://example.org", "#music", "#音楽", "x https://example.org/a?b=c"];
+    for (const words of before) {
+      const facets = parseFacets(words).filter((f) => f.features[0].$type !== FACET_MENTION);
+      const linkOrTagAtEnd = facets.some((f) => f.index.byteEnd === utf8ByteLength(words));
+      expect([words, range(`${words} via @desk`) !== null]).toEqual([words, linkOrTagAtEnd]);
+    }
+    expect(range("## via @desk")).toBeNull();
+    expect(range("https://[HOST] via @desk")).toBeNull();
+    expect(range("HTTPS://example.org via @desk")).toBeNull();
+    expect(range("#音楽 via @desk")).toBe("via @desk");
+  });
+
+  it("finds no form when the mention has none", () => {
+    expect(range(`${SHARED} @YouTube`)).toBeNull();
+  });
+
+  it("gives the account and the words of the form at the end of a text", () => {
+    expect(viaAttributionIn(`${SHARED} via @YouTube`)).toEqual({ account: "YouTube", phrase: "via @YouTube" });
+    expect(viaAttributionIn(`${SHARED} @YouTubeさん経由`)).toEqual({ account: "YouTube", phrase: "@YouTubeさん経由" });
+    expect(viaAttributionIn(`via @YouTube ${SHARED}`)).toBeNull();
+    expect(viaAttributionIn("Ảnh chụp hôm qua @desk")).toBeNull();
+    expect(viaAttributionIn(SHARED)).toBeNull();
   });
 });
 

@@ -12,6 +12,9 @@
   const STATUS_URL_RE = /https?:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+/;
   const STATUS_PAGE_RE = /\/status\/\d+/;
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
+  // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on
+  const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
+  const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
   let configured = false;
@@ -135,12 +138,20 @@
   function extractTextAt(index) {
     const textarea = getTextareaEl(index);
     if (!textarea) return null;
+    return readEditorText(textarea);
+  }
 
+  /**
+   * Read the text of a compose editor: its DraftJS blocks in document order, each the text of its leaves
+   * (selectors.textSpan) joined as they are, a block without leaves as an empty line, and the blocks joined
+   * with "\n". Without blocks, its leaves joined as they are.
+   */
+  function readEditorText(root) {
     // Group spans by their parent block to preserve line breaks correctly.
     // DraftJS splits inline entities (hashtags, mentions, URLs) into separate
     // <span data-text="true"> within the same block — these must be concatenated
     // without newlines. Only different blocks represent actual line breaks.
-    const blocks = textarea.querySelectorAll("[data-block]");
+    const blocks = root.querySelectorAll("[data-block]");
     if (blocks.length > 0) {
       return Array.from(blocks)
         .map((block) => {
@@ -152,7 +163,7 @@
     }
 
     // Fallback: no block structure found
-    const spans = textarea.querySelectorAll(selectors.textSpan);
+    const spans = root.querySelectorAll(selectors.textSpan);
     if (spans.length > 0) {
       return Array.from(spans)
         .map((el) => el.textContent)
@@ -313,31 +324,54 @@
       index++;
     }
 
-    // Fallback: DraftJS editor (legacy X UI)
+    // Fallback: DraftJS editor (legacy X UI). Each DraftJS editor the fallback selector finds elements in is
+    // read with readEditorText, as a textarea is; an element outside any editor is read itself, or else is its
+    // text. The editors are joined with "\n"
     if (posts.length === 0) {
-      const spans = document.querySelectorAll(selectors.fallbackEditor);
-      if (spans.length > 0) {
-        const text = Array.from(spans)
-          .map((el) => el.textContent)
-          .join("\n")
-          .trim();
-        if (text) posts.push({ text, images: [] });
+      const editors = [];
+      for (const el of document.querySelectorAll(selectors.fallbackEditor)) {
+        const editor = el.closest(DRAFT_EDITOR_SELECTOR) || el;
+        if (!editors.includes(editor)) editors.push(editor);
       }
+      const text = editors
+        .map((editor) => readEditorText(editor) || (editor.matches(DRAFT_EDITOR_SELECTOR) ? "" : editor.textContent.trim()))
+        .filter(Boolean)
+        .join("\n");
+      if (text) posts.push({ text, images: [] });
     }
+
+    // The share page goes with the first post of the compose, the one X filled in, before empty posts are dropped
+    const share = posts.length > 0 ? extractShare() : null;
+    if (share) posts[0].share = share;
 
     const filtered = posts.filter((p) => p.text || p.images.length > 0);
 
-    // Append quoted tweet URL to the first post if enabled
+    // The quoted tweet URL goes with the first post if enabled; background.js adds it after the text
     if (includeQuoteUrl && filtered.length > 0) {
       const quoteUrl = extractQuoteUrl();
-      if (quoteUrl) {
-        filtered[0].text = filtered[0].text
-          ? filtered[0].text + "\n" + quoteUrl
-          : quoteUrl;
-      }
+      if (quoteUrl) filtered[0].quoteUrl = quoteUrl;
     }
 
     return filtered;
+  }
+
+  /**
+   * The X share page the compose is on. The earlier X web client stays on /intent/post or /intent/tweet with the
+   * share link's `via` account in the address: { via, text: null }. The new X web client opens /compose/post with
+   * the whole text it filled in, "via @name" included, as `text`: { via: null, text }. Null on any other page, and on
+   * a share page without them.
+   * @returns {{ via: string|null, text: string|null }|null}
+   */
+  function extractShare() {
+    const page = SHARE_PAGE_RE.exec(location.pathname);
+    if (!page) return null;
+    const params = new URLSearchParams(location.search);
+    if (page[1].startsWith("intent/")) {
+      const via = params.get("via");
+      return via ? { via, text: null } : null;
+    }
+    const text = params.get("text");
+    return text ? { via: null, text } : null;
   }
 
   // ─── Message Helpers ─────────────────────────────────────
