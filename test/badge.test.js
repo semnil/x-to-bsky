@@ -403,6 +403,15 @@ window.__sent = [];
     expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube\nsecond", images: [] }]);
   }, 30000);
 
+  it("keeps the empty lines of the DraftJS fallback as the textarea does", async () => {
+    const empty = `<div data-block="true"><div><br></div></div>`;
+    const lines = `<div data-contents="true">${LINE}${empty}${empty}<div data-block="true"><span data-text="true">C</span></div></div>`;
+    const fallback = await sent("/home", `<div class="DraftEditor-root">${lines}</div>`);
+    const textarea = await sent("/home", `<div data-testid="tweetTextarea_0">${lines}</div>`);
+    expect(fallback.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube\n\n\nC", images: [] }]);
+    expect(fallback.thread).toEqual(textarea.thread);
+  }, 30000);
+
   it("sends the quoted post's URL apart from the text", async () => {
     const quote = `<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/1">quoted</a></div>`;
     const msg = await sent("/home", TEXTAREA + quote, { includeQuoteUrl: true });

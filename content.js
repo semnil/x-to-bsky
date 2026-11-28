@@ -316,20 +316,31 @@
       index++;
     }
 
-    // Fallback: DraftJS editor (legacy X UI). The text leaves of one line (DraftJS block) are joined
-    // as they are, and the lines with "\n"; a leaf outside any block is a line of its own
+    // Fallback: DraftJS editor (legacy X UI). Every line (DraftJS block) of the editors the text leaves
+    // are in is read in order, a line without leaves as an empty line: the leaves of one line are joined
+    // as they are, and the lines with "\n". A leaf outside any block is a line of its own
     if (posts.length === 0) {
-      const spans = document.querySelectorAll(selectors.fallbackEditor);
+      const spans = Array.from(document.querySelectorAll(selectors.fallbackEditor));
       if (spans.length > 0) {
+        const leaves = new Set(spans);
+        const read = new Set();
         const lines = [];
-        let block = null;
         for (const el of spans) {
-          const owner = el.closest(DRAFT_BLOCK_SELECTOR) || el;
-          if (owner !== block) {
-            lines.push("");
-            block = owner;
+          const block = el.closest(DRAFT_BLOCK_SELECTOR);
+          if (!block) {
+            lines.push(el.textContent);
+            continue;
           }
-          lines[lines.length - 1] += el.textContent;
+          if (read.has(block)) continue;
+          const siblings = block.parentElement
+            ? block.parentElement.querySelectorAll(`:scope > ${DRAFT_BLOCK_SELECTOR}`)
+            : [block];
+          for (const line of siblings) {
+            if (read.has(line)) continue;
+            read.add(line);
+            const parts = Array.from(line.querySelectorAll("*")).filter((node) => leaves.has(node));
+            lines.push(parts.map((node) => node.textContent).join(""));
+          }
         }
         const text = lines.join("\n").trim();
         if (text) posts.push({ text, images: [] });
