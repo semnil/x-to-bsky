@@ -583,7 +583,7 @@ async function createPost(text, images = [], parent = null, root = null, sess = 
 /**
  * Post a thread to Bluesky.
  * Auto-splits posts exceeding MAX_GRAPHEMES and chains them as replies.
- * @param {Array} thread - [{ text, images }]
+ * @param {Array} thread - [{ text, images, quoteUrl? }]; `quoteUrl` is added on a line of its own after the text
  */
 async function postThread(thread) {
   const sess = await createSession();
@@ -596,8 +596,9 @@ async function postThread(thread) {
     let source = post.text;
     if (removeInvalidMentions) {
       source = await removeUnresolvableMentions(source);
-      if (source !== post.text && !source.trim() && !post.images?.length) continue;
     }
+    if (post.quoteUrl) source = source ? `${source}\n${post.quoteUrl}` : post.quoteUrl;
+    if (source !== post.text && !source.trim() && !post.images?.length) continue;
     const { text, urlEntries } = shortenUrlsInText(source);
     const chunks = splitText(text);
     chunks.forEach((chunk, i) => {

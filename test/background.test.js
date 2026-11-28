@@ -58,6 +58,13 @@ function postThreadResponse(thread) {
   });
 }
 
+/** Cross-post `thread` and return the texts createRecord received. */
+async function postedTexts(thread) {
+  const res = await postThreadResponse(thread);
+  if (!res.ok) throw new Error(res.code);
+  return records.map((r) => r.record.text);
+}
+
 /** Cross-post `text` and return the whole response. */
 function postResponse(text) {
   return postThreadResponse([{ text, images: [] }]);
@@ -244,6 +251,19 @@ describe("removing mentions that do not exist", () => {
     handles["real.test"] = "did:example:real";
     const record = await post("Title https://example.com/v via @real.test");
     expect(record.text).toBe("Title https://example.com/v via @real.test");
+  });
+
+  it("adds the quoted post's URL after removing the via attribution", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    const quoteUrl = "https://x.com/someone/status/1";
+    expect(await postedTexts([{ text: "Title https://example.com/v via @YouTube", images: [], quoteUrl }])).toEqual([`Title https://example.com/v\n${quoteUrl}`]);
+  });
+
+  it("adds the quoted post's URL whether mentions are removed or not", async () => {
+    const quoteUrl = "https://x.com/someone/status/1";
+    expect(await postedTexts([{ text: "hello @ghost", images: [], quoteUrl }])).toEqual([`hello @ghost\n${quoteUrl}`]);
+    storage.areas.sync.removeInvalidMentions = true;
+    expect(await postedTexts([{ text: "@ghost", images: [], quoteUrl }])).toEqual([`hello @ghost\n${quoteUrl}`, quoteUrl]);
   });
 
   it("keeps a mention whose lookup failed", async () => {

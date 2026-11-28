@@ -311,6 +311,7 @@ describe.skipIf(!chromePath)(chromePath ? "content.js sending a post (headless C
   let served = { html: "", stub: "" };
   const FILES = { "/__ext/shared.js": "shared.js", "/__ext/settings.js": "settings.js", "/__ext/content.js": "content.js" };
   const LINE = `<div data-block="true"><span data-text="true">Title </span><span data-text="true">https://youtu.be/abc</span><span data-text="true"> via </span><span data-text="true">@YouTube</span></div>`;
+  const TEXTAREA = `<div data-testid="tweetTextarea_0">${LINE}</div>`;
 
   /** Evaluate `expression` in the page, awaiting a promise it gives. */
   async function evaluate(expression) {
@@ -383,5 +384,12 @@ window.__sent = [];
   it("reads a line of the DraftJS fallback whole, and breaks only between lines", async () => {
     const msg = await sent("/home", `<div class="DraftEditor-root">${LINE}<div data-block="true"><span data-text="true">second</span></div></div>`);
     expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube\nsecond", images: [] }]);
+  }, 30000);
+
+  it("sends the quoted post's URL apart from the text", async () => {
+    const quote = `<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/1">quoted</a></div>`;
+    const msg = await sent("/home", TEXTAREA + quote, { includeQuoteUrl: true });
+    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [], quoteUrl: "https://x.com/someone/status/1" }]);
+    expect((await sent("/home", TEXTAREA + quote)).thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
   }, 30000);
 });

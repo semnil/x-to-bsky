@@ -336,14 +336,10 @@
 
     const filtered = posts.filter((p) => p.text || p.images.length > 0);
 
-    // Append quoted tweet URL to the first post if enabled
+    // The quoted tweet URL goes with the first post if enabled; background.js adds it after the text
     if (includeQuoteUrl && filtered.length > 0) {
       const quoteUrl = extractQuoteUrl();
-      if (quoteUrl) {
-        filtered[0].text = filtered[0].text
-          ? filtered[0].text + "\n" + quoteUrl
-          : quoteUrl;
-      }
+      if (quoteUrl) filtered[0].quoteUrl = quoteUrl;
     }
 
     return filtered;
