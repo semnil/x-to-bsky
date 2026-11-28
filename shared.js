@@ -1,10 +1,14 @@
 // shared.js — Constants, icons and page language shared between content.js, options.js and popup.js
 
+// Native composers keep the editor and toolbar in one form.
+const NATIVE_EDITOR_SELECTOR = 'textarea[aria-multiline="true"][aria-autocomplete="list"]';
+const NATIVE_COMPOSE_SELECTOR = `form:has(${NATIVE_EDITOR_SELECTOR})`;
+
 // Default DOM selectors for X's compose UI.
 // Users can override via the Advanced section in options.
 // eslint-disable-next-line no-unused-vars
 const DEFAULT_SELECTORS = {
-  postButton: '[data-testid="tweetButton"], [data-testid="tweetButtonInline"]',
+  postButton: `[data-testid="tweetButton"], [data-testid="tweetButtonInline"], ${NATIVE_COMPOSE_SELECTOR} button[data-slot="xds-button"].bg-btn-primary`,
   tweetTextarea: '[data-testid="tweetTextarea_${n}"]',
   textSpan: '[data-text="true"]',
   fallbackEditor: '.DraftEditor-root [data-text="true"]',

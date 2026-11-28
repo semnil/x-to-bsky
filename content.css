@@ -39,6 +39,11 @@
   vertical-align: -0.125em;
 }
 
+.xtobsky-post-button {
+  position: relative;
+  overflow: visible !important;
+}
+
 .xtobsky-badge {
   position: absolute;
   top: -8px;
@@ -58,7 +63,7 @@
   transition: opacity 0.2s ease;
 }
 
-.xtobsky-badge .xtobsky-icon {
+.xtobsky-post-button .xtobsky-badge .xtobsky-icon {
   width: 13px;
   height: 13px;
 }
