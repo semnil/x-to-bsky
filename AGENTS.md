@@ -68,9 +68,9 @@ sequenceDiagram
 
 - Hooks the capture phase with `document.addEventListener("click", handler, true)`
 - Selectors are the default definitions, overridable through the `customSelectors` setting
-- Text extraction: increments `tweetTextarea_${n}` from 0 to get the whole thread
+- Text extraction: increments `tweetTextarea_${n}` from 0 to get the whole thread, each read with `readEditorText()`
 - Image extraction: captures the `<img>` elements near the textarea as base64 through a canvas (synchronous). Images with `object-fit: cover` are cropped to the visible area with `getVisibleRect()` before capture. The capture result includes `width`/`height`, which are sent to Bluesky as the AT Protocol `aspectRatio` field
-- Fallback: `.DraftEditor-root [data-text="true"]`. Every DraftJS block (`[data-block]`) of the editors its leaves are in is read in order, a block without leaves as an empty line: the leaves of one block are joined as they are, and the blocks with line breaks, as the textarea path reads them
+- Fallback: `.DraftEditor-root [data-text="true"]`. Each DraftJS editor (`.DraftEditor-root`) the selector finds elements in is read with `readEditorText()`, the function the textarea path reads with: its `[data-block]` lines in document order, a line without leaves as an empty line
 - Quoted post: when `includeQuoteUrl` is ON, the X link of the quoted post is sent as `quoteUrl` of the first post, apart from its text; background.js adds it on a line of its own after the text
 - Share page: `extractShare()` gives `{ via, text: null }` on `/intent/post` and `/intent/tweet` with `via` in the address, and `{ via: null, text }` on `/compose/post` with `text` in the address; it is sent as `share` of the first post of the compose (`tweetTextarea_0`, or the fallback), before the posts without text or images are dropped. The earlier X web client keeps `via` in the address while composing (`x.com/intent/post?url=…&text=…&via=YouTube`); the new one opens `/compose/post?text=…` with the whole text, "via @name" included
 - Reply detection: `isReplyContext()` detects whether the post is a reply to an existing post (in the modal, by the presence of the replied-to tweet `[data-testid="tweet"]`, with quote reposts excluded; the inline compose on a `/status/` page counts as a reply). When `postReplies` is OFF (the default), replies are not cross-posted

@@ -426,6 +426,25 @@ window.__sent = [];
     expect(fallback.thread).toEqual(textarea.thread);
   }, 30000);
 
+  it("reads the DraftJS fallback in document order whatever wraps a line, as the textarea does", async () => {
+    const line = (text) => (text ? `<div data-block="true"><span data-text="true">${text}</span></div>` : `<div data-block="true"><div><br></div></div>`);
+    for (const middle of ["B", ""]) {
+      const lines = `<div data-contents="true">${line("A")}<ul>${line(middle)}</ul>${line("C")}</div>`;
+      const fallback = await sent("/home", `<div class="DraftEditor-root">${lines}</div>`);
+      const textarea = await sent("/home", `<div data-testid="tweetTextarea_0">${lines}</div>`);
+      expect(fallback.thread).toEqual([{ text: middle ? "A\nB\nC" : "A\n\nC", images: [] }]);
+      expect(fallback.thread).toEqual(textarea.thread);
+    }
+  }, 30000);
+
+  it("reads the DraftJS fallback the same when the selector picks the lines", async () => {
+    const editor = `<div class="DraftEditor-root"><div data-contents="true">${LINE}<div data-block="true"><span data-text="true">second</span></div></div></div>`;
+    const leaves = await sent("/home", editor);
+    const lines = await sent("/home", editor, { customSelectors: { fallbackEditor: ".DraftEditor-root [data-block]" } });
+    expect(lines.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube\nsecond", images: [] }]);
+    expect(lines.thread).toEqual(leaves.thread);
+  }, 30000);
+
   it("sends the quoted post's URL apart from the text", async () => {
     const quote = `<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/1">quoted</a></div>`;
     const msg = await sent("/home", TEXTAREA + quote, { includeQuoteUrl: true });

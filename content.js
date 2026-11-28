@@ -14,7 +14,7 @@
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
   // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
-  const DRAFT_BLOCK_SELECTOR = "[data-block]";
+  const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
   let configured = false;
@@ -138,12 +138,20 @@
   function extractTextAt(index) {
     const textarea = getTextareaEl(index);
     if (!textarea) return null;
+    return readEditorText(textarea);
+  }
 
+  /**
+   * Read the text of a compose editor: its DraftJS blocks in document order, each the text of its leaves
+   * (selectors.textSpan) joined as they are, a block without leaves as an empty line, and the blocks joined
+   * with "\n". Without blocks, its leaves joined as they are.
+   */
+  function readEditorText(root) {
     // Group spans by their parent block to preserve line breaks correctly.
     // DraftJS splits inline entities (hashtags, mentions, URLs) into separate
     // <span data-text="true"> within the same block — these must be concatenated
     // without newlines. Only different blocks represent actual line breaks.
-    const blocks = textarea.querySelectorAll("[data-block]");
+    const blocks = root.querySelectorAll("[data-block]");
     if (blocks.length > 0) {
       return Array.from(blocks)
         .map((block) => {
@@ -155,7 +163,7 @@
     }
 
     // Fallback: no block structure found
-    const spans = textarea.querySelectorAll(selectors.textSpan);
+    const spans = root.querySelectorAll(selectors.textSpan);
     if (spans.length > 0) {
       return Array.from(spans)
         .map((el) => el.textContent)
@@ -316,35 +324,20 @@
       index++;
     }
 
-    // Fallback: DraftJS editor (legacy X UI). Every line (DraftJS block) of the editors the text leaves
-    // are in is read in order, a line without leaves as an empty line: the leaves of one line are joined
-    // as they are, and the lines with "\n". A leaf outside any block is a line of its own
+    // Fallback: DraftJS editor (legacy X UI). Each DraftJS editor the fallback selector finds elements in is
+    // read with readEditorText, as a textarea is; an element outside any editor is read itself, or else is its
+    // text. The editors are joined with "\n"
     if (posts.length === 0) {
-      const spans = Array.from(document.querySelectorAll(selectors.fallbackEditor));
-      if (spans.length > 0) {
-        const leaves = new Set(spans);
-        const read = new Set();
-        const lines = [];
-        for (const el of spans) {
-          const block = el.closest(DRAFT_BLOCK_SELECTOR);
-          if (!block) {
-            lines.push(el.textContent);
-            continue;
-          }
-          if (read.has(block)) continue;
-          const siblings = block.parentElement
-            ? block.parentElement.querySelectorAll(`:scope > ${DRAFT_BLOCK_SELECTOR}`)
-            : [block];
-          for (const line of siblings) {
-            if (read.has(line)) continue;
-            read.add(line);
-            const parts = Array.from(line.querySelectorAll("*")).filter((node) => leaves.has(node));
-            lines.push(parts.map((node) => node.textContent).join(""));
-          }
-        }
-        const text = lines.join("\n").trim();
-        if (text) posts.push({ text, images: [] });
+      const editors = [];
+      for (const el of document.querySelectorAll(selectors.fallbackEditor)) {
+        const editor = el.closest(DRAFT_EDITOR_SELECTOR) || el;
+        if (!editors.includes(editor)) editors.push(editor);
       }
+      const text = editors
+        .map((editor) => readEditorText(editor) || (editor.matches(DRAFT_EDITOR_SELECTOR) ? "" : editor.textContent.trim()))
+        .filter(Boolean)
+        .join("\n");
+      if (text) posts.push({ text, images: [] });
     }
 
     // The share page goes with the first post of the compose, the one X filled in, before empty posts are dropped
