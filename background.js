@@ -8,6 +8,7 @@ import {
   findMentions,
   removeMentions,
   withViaAttribution,
+  viaAccountIn,
   FACET_MENTION,
   extractFirstUrl,
   isPublicHttpUrl,
@@ -173,15 +174,33 @@ async function resolveHandle(handle) {
 }
 
 /**
- * Remove the mentions whose handle the service says does not resolve, with the words of the
- * "via @name" X adds at the end of a shared post when the mention is its name.
+ * Remove the mentions whose handle the service says does not resolve. A mention of `viaAccount`
+ * (compared without case) is removed with the words of the "via @name" X adds at the end of a shared post.
  * A mention whose lookup failed is kept.
+ * @param {string} text
+ * @param {string|null} [viaAccount] - the account the X share page names, or null
  */
-async function removeUnresolvableMentions(text) {
+async function removeUnresolvableMentions(text, viaAccount = null) {
   const mentions = findMentions(text);
   const dids = await Promise.all(mentions.map((mention) => lookupHandle(mention.handle)));
   const removed = mentions.filter((_, i) => dids[i] === null);
-  return removeMentions(text, removed.map((mention) => withViaAttribution(text, mention)));
+  const via = viaAccount?.toLowerCase();
+  return removeMentions(
+    text,
+    removed.map((mention) => (via && mention.handle.toLowerCase() === via ? withViaAttribution(text, mention) : mention)),
+  );
+}
+
+/**
+ * The account the X share page the post was written on names in its "via @name": the `via`
+ * of its address, or else the name at the end of the text it filled in.
+ * @param {{ via?: string|null, text?: string|null }|null|undefined} share
+ * @returns {string|null}
+ */
+function shareViaAccount(share) {
+  if (!share) return null;
+  if (share.via) return share.via;
+  return share.text ? viaAccountIn(share.text) : null;
 }
 
 /**
@@ -584,18 +603,21 @@ async function createPost(text, images = [], parent = null, root = null, sess = 
  * Post a thread to Bluesky.
  * Auto-splits posts exceeding MAX_GRAPHEMES and chains them as replies.
  * @param {Array} thread - [{ text, images, quoteUrl? }]; `quoteUrl` is added on a line of its own after the text
+ * @param {{ via?: string|null, text?: string|null }|null} [share] - the X share page the thread was written on;
+ *   its account's "via @name" at the end of the first post is removed with the mention when the mention does not resolve
  */
-async function postThread(thread) {
+async function postThread(thread, share = null) {
   const sess = await createSession();
 
   const { removeInvalidMentions } = await readSettings(["removeInvalidMentions"]);
+  const viaAccount = shareViaAccount(share);
 
   // Expand: shorten long URLs, then split any remaining long posts
   const expanded = [];
-  for (const post of thread) {
+  for (const [index, post] of thread.entries()) {
     let source = post.text;
     if (removeInvalidMentions) {
-      source = await removeUnresolvableMentions(source);
+      source = await removeUnresolvableMentions(source, index === 0 ? viaAccount : null);
     }
     if (post.quoteUrl) source = source ? `${source}\n${post.quoteUrl}` : post.quoteUrl;
     if (source !== post.text && !source.trim() && !post.images?.length) continue;
@@ -644,7 +666,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     // Support both legacy { text } and new { thread } format
     const thread = msg.thread || [{ text: msg.text, images: [] }];
 
-    postThread(thread)
+    postThread(thread, msg.share)
       .then((results) => {
         sendResponse({ ok: true, uri: results[0]?.uri, postCount: results.length });
       })

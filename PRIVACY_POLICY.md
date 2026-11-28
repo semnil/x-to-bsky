@@ -2,7 +2,7 @@
 
 [日本語版はこちら (Japanese)](PRIVACY_POLICY_JA.md)
 
-Last updated: 2026-11-08
+Last updated: 2026-11-28
 
 ## Overview
 
@@ -27,6 +27,7 @@ X to Bluesky Crossposter is a Chrome extension that cross-posts your X (Twitter)
 - **What**: The text and images you compose on X (Twitter) at the time you click the post button.
 - **Purpose**: Sent to bsky.social to create the corresponding Bluesky post.
 - **Storage**: Not stored by the extension beyond the immediate posting operation.
+- **Share page address**: when you post from X's share page (the page another site opens to share to X), the extension also reads the `via` account and the `text` in that page's address at the time you click the post button. They are used only on your device, to tell the "via @name" X adds from words you wrote, and are not sent anywhere.
 
 ### Website Content (optional)
 

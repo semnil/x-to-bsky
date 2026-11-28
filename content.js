@@ -12,6 +12,8 @@
   const STATUS_URL_RE = /https?:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+/;
   const STATUS_PAGE_RE = /\/status\/\d+/;
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
+  // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on
+  const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
   const DRAFT_BLOCK_SELECTOR = "[data-block]";
 
   let enabled = true;
@@ -345,6 +347,20 @@
     return filtered;
   }
 
+  /**
+   * The X share page the compose is on: the `via` account in its address (the earlier X web client keeps it)
+   * and its `text`, which the new X web client fills with the whole text, "via @name" included.
+   * Null on any other page.
+   * @returns {{ via: string|null, text: string|null }|null}
+   */
+  function extractShare() {
+    if (!SHARE_PAGE_RE.test(location.pathname)) return null;
+    const params = new URLSearchParams(location.search);
+    const via = params.get("via") || null;
+    const text = params.get("text") || null;
+    return via || text ? { via, text } : null;
+  }
+
   // ─── Message Helpers ─────────────────────────────────────
 
   /**
@@ -398,7 +414,7 @@
     }
 
     try {
-      sendMessageWithWakeup({ type: "POST_TO_BSKY", thread }, (res, err) => {
+      sendMessageWithWakeup({ type: "POST_TO_BSKY", thread, share: extractShare() }, (res, err) => {
         if (err) {
           showToast(translate(i18n, "extensionError"), true);
           return;

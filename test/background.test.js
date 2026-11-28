@@ -51,16 +51,16 @@ function post(text) {
   });
 }
 
-/** Cross-post `thread` and return the whole response. */
-function postThreadResponse(thread) {
+/** Cross-post `thread`, written on the X share page `share` when given, and return the whole response. */
+function postThreadResponse(thread, share) {
   return new Promise((resolve) => {
-    listener({ type: "POST_TO_BSKY", thread }, {}, resolve);
+    listener({ type: "POST_TO_BSKY", thread, ...(share === undefined ? {} : { share }) }, {}, resolve);
   });
 }
 
-/** Cross-post `thread` and return the texts createRecord received. */
-async function postedTexts(thread) {
-  const res = await postThreadResponse(thread);
+/** Cross-post `thread` written on the X share page `share`, and return the texts createRecord received. */
+async function sharedTexts(thread, share) {
+  const res = await postThreadResponse(thread.map((p) => (typeof p === "string" ? { text: p, images: [] } : p)), share);
   if (!res.ok) throw new Error(res.code);
   return records.map((r) => r.record.text);
 }
@@ -240,30 +240,62 @@ describe("removing mentions that do not exist", () => {
     expect(record.text).toBe("hello");
   });
 
-  it("removes the words of the via attribution X adds with a mention that does not resolve", async () => {
+  it("removes the words of the via attribution on the share page that names its account", async () => {
     storage.areas.sync.removeInvalidMentions = true;
-    const record = await post("Title https://example.com/v @YouTubeより");
-    expect(record.text).toBe("Title https://example.com/v");
+    expect(await sharedTexts(["Title https://example.com/v @YouTubeより"], { via: "YouTube", text: "Title" })).toEqual(["Title https://example.com/v"]);
   });
 
-  it("keeps the via attribution X adds with a mention that resolves", async () => {
+  it("compares the account of the share page without case", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    expect(await sharedTexts(["Title https://example.com/v via @YouTube"], { via: "youtube", text: null })).toEqual(["Title https://example.com/v"]);
+  });
+
+  it("takes the account from the text of a share page without via", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    const share = { via: null, text: "Title https://example.com/v @YouTubeさん経由" };
+    expect(await sharedTexts(["Title https://example.com/v @YouTubeさん経由"], share)).toEqual(["Title https://example.com/v"]);
+  });
+
+  it("keeps the words of a via attribution written outside a share page", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    expect(await sharedTexts(["Ảnh chụp hôm qua @desk"])).toEqual(["Ảnh chụp hôm qua"]);
+    expect(await sharedTexts(["Contact us via @desk"], null)).toEqual(["Ảnh chụp hôm qua", "Contact us via"]);
+    expect(await sharedTexts(["Title https://example.com/v via @desk"], { via: null, text: "Title" })).toEqual([
+      "Ảnh chụp hôm qua",
+      "Contact us via",
+      "Title https://example.com/v via",
+    ]);
+  });
+
+  it("keeps the words of a via attribution of another account on a share page", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    expect(await sharedTexts(["Title https://example.com/v via @friend"], { via: "YouTube", text: "Title" })).toEqual(["Title https://example.com/v via"]);
+  });
+
+  it("keeps the words of a via attribution in a later post of a thread on a share page", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    const texts = await sharedTexts(["Title https://example.com/v via @YouTube", "Contact us via @YouTube"], { via: "YouTube", text: "Title" });
+    expect(texts).toEqual(["Title https://example.com/v", "Contact us via"]);
+  });
+
+  it("keeps the via attribution with a mention that resolves", async () => {
     storage.areas.sync.removeInvalidMentions = true;
     handles["real.test"] = "did:example:real";
-    const record = await post("Title https://example.com/v via @real.test");
-    expect(record.text).toBe("Title https://example.com/v via @real.test");
+    expect(await sharedTexts(["Title https://example.com/v via @real.test"], { via: "real.test", text: "Title" })).toEqual(["Title https://example.com/v via @real.test"]);
   });
 
   it("adds the quoted post's URL after removing the via attribution", async () => {
     storage.areas.sync.removeInvalidMentions = true;
     const quoteUrl = "https://x.com/someone/status/1";
-    expect(await postedTexts([{ text: "Title https://example.com/v via @YouTube", images: [], quoteUrl }])).toEqual([`Title https://example.com/v\n${quoteUrl}`]);
+    const share = { via: "YouTube", text: "Title" };
+    expect(await sharedTexts([{ text: "Title https://example.com/v via @YouTube", images: [], quoteUrl }], share)).toEqual([`Title https://example.com/v\n${quoteUrl}`]);
   });
 
   it("adds the quoted post's URL whether mentions are removed or not", async () => {
     const quoteUrl = "https://x.com/someone/status/1";
-    expect(await postedTexts([{ text: "hello @ghost", images: [], quoteUrl }])).toEqual([`hello @ghost\n${quoteUrl}`]);
+    expect(await sharedTexts([{ text: "hello @ghost", images: [], quoteUrl }])).toEqual([`hello @ghost\n${quoteUrl}`]);
     storage.areas.sync.removeInvalidMentions = true;
-    expect(await postedTexts([{ text: "@ghost", images: [], quoteUrl }])).toEqual([`hello @ghost\n${quoteUrl}`, quoteUrl]);
+    expect(await sharedTexts([{ text: "@ghost", images: [], quoteUrl }])).toEqual([`hello @ghost\n${quoteUrl}`, quoteUrl]);
   });
 
   it("keeps a mention whose lookup failed", async () => {

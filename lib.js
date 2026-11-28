@@ -327,6 +327,19 @@ function withViaAttribution(text, mention) {
   return range;
 }
 
+/**
+ * The name in the "via @name" at the end of `text` (one of VIA_ATTRIBUTION_FORMS around the last mention),
+ * or null when the text does not end with one.
+ * @param {string} text
+ * @returns {string|null}
+ */
+function viaAccountIn(text) {
+  const last = findMentions(text).at(-1);
+  if (!last) return null;
+  const range = withViaAttribution(text, last);
+  return range.start !== last.start || range.end !== last.end ? last.handle : null;
+}
+
 // ─── URL Shortening ──────────────────────────────────
 
 const URL_DISPLAY_LIMIT = 28;
@@ -536,6 +549,7 @@ export {
   removeMentions,
   VIA_ATTRIBUTION_FORMS,
   withViaAttribution,
+  viaAccountIn,
   extractFirstUrl,
   calcCoverRect,
   isPublicHttpUrl,

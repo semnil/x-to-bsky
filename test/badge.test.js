@@ -381,6 +381,23 @@ window.__sent = [];
     await chrome?.close();
   }, 30000);
 
+  it("sends the via account of the earlier client's share page", async () => {
+    const msg = await sent("/intent/post?url=https%3A%2F%2Fyoutu.be%2Fabc&text=Title&via=YouTube", TEXTAREA);
+    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
+    expect(msg.share).toEqual({ via: "YouTube", text: "Title" });
+  }, 30000);
+
+  it("sends the text of the new client's share page", async () => {
+    const msg = await sent("/compose/post?original_referer=https%3A%2F%2Fyoutu.be%2Fabc&text=Title+https%3A%2F%2Fyoutu.be%2Fabc+via+%40YouTube", TEXTAREA);
+    expect(msg.share).toEqual({ via: null, text: "Title https://youtu.be/abc via @YouTube" });
+  }, 30000);
+
+  it("sends no share page from other pages", async () => {
+    expect((await sent("/home", TEXTAREA)).share).toBeNull();
+    expect((await sent("/compose/post", TEXTAREA)).share).toBeNull();
+    expect((await sent("/search?q=a&text=b&via=c", TEXTAREA)).share).toBeNull();
+  }, 30000);
+
   it("reads a line of the DraftJS fallback whole, and breaks only between lines", async () => {
     const msg = await sent("/home", `<div class="DraftEditor-root">${LINE}<div data-block="true"><span data-text="true">second</span></div></div>`);
     expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube\nsecond", images: [] }]);

@@ -15,6 +15,7 @@ import {
   removeMentions,
   VIA_ATTRIBUTION_FORMS,
   withViaAttribution,
+  viaAccountIn,
   extractFirstUrl,
   calcCoverRect,
   isPublicHttpUrl,
@@ -672,6 +673,14 @@ describe("withViaAttribution", () => {
 
   it("removes only the mention when the words before it end a longer word", () => {
     expect(remove(`${SHARED} obvia @YouTube`, ["YouTube"])).toBe(`${SHARED} obvia`);
+  });
+
+  it("finds the account at the end of a text with viaAccountIn", () => {
+    expect(viaAccountIn(`${SHARED} via @YouTube`)).toBe("YouTube");
+    expect(viaAccountIn(`${SHARED} @YouTubeさん経由`)).toBe("YouTube");
+    expect(viaAccountIn(`${SHARED} @YouTube`)).toBeNull();
+    expect(viaAccountIn(`via @YouTube ${SHARED}`)).toBeNull();
+    expect(viaAccountIn(SHARED)).toBeNull();
   });
 
   it("returns the range of the mention when no form matches", () => {
