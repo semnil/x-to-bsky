@@ -90,7 +90,7 @@ const page = (dir, stubSource, extra = "") => {
 
 const HAS_BADGE = `!!document.querySelector(".xtobsky-badge")`;
 
-/** Start headless Chrome on a DevTools pipe; returns `send(method, params, sessionId)` and `close()`. */
+/** Start headless Chrome on a DevTools pipe; returns `send(method, params, sessionId)`, `on(method, handler)` and `close()`. */
 function launch() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "xtobsky-chrome-"));
   const proc = spawn(chromePath, ["--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check",
@@ -101,12 +101,14 @@ function launch() {
   let nextId = 0;
   let buf = "";
   const pending = new Map();
+  const handlers = new Map();
   proc.stdio[4].on("data", (chunk) => {
     buf += chunk.toString("utf8");
     let i;
     while ((i = buf.indexOf("\0")) >= 0) {
       const msg = JSON.parse(buf.slice(0, i));
       buf = buf.slice(i + 1);
+      if (msg.method) handlers.get(msg.method)?.(msg.params, msg.sessionId);
       const waiter = pending.get(msg.id);
       if (!waiter) continue;
       pending.delete(msg.id);
@@ -132,7 +134,9 @@ function launch() {
     }
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   };
-  return { send, close };
+  /** Call `handler(params, sessionId)` on each DevTools event named `method`. */
+  const on = (method, handler) => handlers.set(method, handler);
+  return { send, close, on };
 }
 
 describe.skipIf(!chromePath)(chromePath ? "post button badge (headless Chrome)" : "post button badge (skipped: no Chrome at CHROME_PATH or the usual install path)", () => {
@@ -297,5 +301,87 @@ describe.skipIf(!chromePath)(chromePath ? "content.js reading the settings (head
       await __settle();
       return [afterReset, ${BADGES}];
     })()`)).toEqual([[false, false], [false, true]]);
+  }, 30000);
+});
+
+describe.skipIf(!chromePath)(chromePath ? "content.js sending a post (headless Chrome)" : "content.js sending a post (skipped: no Chrome at CHROME_PATH or the usual install path)", () => {
+  // The pages are served at https://x.com addresses through the DevTools Fetch domain; nothing leaves the machine.
+  let chrome;
+  let sessionId;
+  let served = { html: "", stub: "" };
+  const FILES = { "/__ext/shared.js": "shared.js", "/__ext/settings.js": "settings.js", "/__ext/content.js": "content.js" };
+  const LINE = `<div data-block="true"><span data-text="true">Title </span><span data-text="true">https://youtu.be/abc</span><span data-text="true"> via </span><span data-text="true">@YouTube</span></div>`;
+
+  /** Evaluate `expression` in the page, awaiting a promise it gives. */
+  async function evaluate(expression) {
+    const { result } = await chrome.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId);
+    return result.value;
+  }
+
+  /**
+   * Open `https://x.com${address}` with `compose` in its body and `sync` settings, click the post button,
+   * and return the POST_TO_BSKY message content.js sends.
+   */
+  async function sent(address, compose, sync = {}) {
+    served = {
+      stub: `${stub({ local: { bskyHandle: "alice.bsky.social" }, sync: { crosspostEnabled: true, ...sync } })}
+window.__sent = [];
+{ const send = chrome.runtime.sendMessage; chrome.runtime.sendMessage = (msg, cb) => { window.__sent.push(msg); send(msg, cb); }; }`,
+      html: `<!doctype html><html><head><meta charset="utf-8"></head><body>${compose}
+<button data-testid="tweetButtonInline" type="button">Post</button>
+<script src="/__ext/stub.js"></script><script src="/__ext/shared.js"></script><script src="/__ext/settings.js"></script>${READS}<script src="/__ext/content.js"></script>
+</body></html>`,
+    };
+    await chrome.send("Page.navigate", { url: `https://x.com${address}` }, sessionId);
+    const deadline = Date.now() + 5000;
+    while (!(await evaluate(`document.readyState === "complete" && window.__reads?.length > 0`))) {
+      if (Date.now() > deadline) throw new Error("content.js did not read its settings");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return evaluate(`(async () => {
+      await __settle();
+      document.querySelector('[data-testid="tweetButtonInline"]').click();
+      for (let i = 0; i < 100; i++) {
+        const msg = __sent.find((m) => m.type === "POST_TO_BSKY");
+        if (msg) return msg;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return null;
+    })()`);
+  }
+
+  beforeAll(async () => {
+    chrome = launch();
+    const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
+    ({ sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true }));
+    chrome.on("Fetch.requestPaused", ({ requestId, request }, eventSession) => {
+      const url = new URL(request.url);
+      let body;
+      let type = "text/javascript";
+      if (url.origin !== "https://x.com") body = undefined;
+      else if (url.pathname === "/__ext/stub.js") body = served.stub;
+      else if (FILES[url.pathname]) body = fs.readFileSync(FILES[url.pathname], "utf8");
+      else if (!url.pathname.startsWith("/__ext/")) { body = served.html; type = "text/html"; }
+      if (body === undefined) {
+        chrome.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, eventSession).catch(() => {});
+        return;
+      }
+      chrome.send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: "Content-Type", value: `${type}; charset=utf-8` }],
+        body: Buffer.from(body, "utf8").toString("base64"),
+      }, eventSession).catch(() => {});
+    });
+    await chrome.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }, sessionId);
+  }, 30000);
+
+  afterAll(async () => {
+    await chrome?.close();
+  }, 30000);
+
+  it("reads a line of the DraftJS fallback whole, and breaks only between lines", async () => {
+    const msg = await sent("/home", `<div class="DraftEditor-root">${LINE}<div data-block="true"><span data-text="true">second</span></div></div>`);
+    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube\nsecond", images: [] }]);
   }, 30000);
 });

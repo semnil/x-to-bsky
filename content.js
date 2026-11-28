@@ -12,6 +12,7 @@
   const STATUS_URL_RE = /https?:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+/;
   const STATUS_PAGE_RE = /\/status\/\d+/;
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
+  const DRAFT_BLOCK_SELECTOR = "[data-block]";
 
   let enabled = true;
   let configured = false;
@@ -313,14 +314,22 @@
       index++;
     }
 
-    // Fallback: DraftJS editor (legacy X UI)
+    // Fallback: DraftJS editor (legacy X UI). The text leaves of one line (DraftJS block) are joined
+    // as they are, and the lines with "\n"; a leaf outside any block is a line of its own
     if (posts.length === 0) {
       const spans = document.querySelectorAll(selectors.fallbackEditor);
       if (spans.length > 0) {
-        const text = Array.from(spans)
-          .map((el) => el.textContent)
-          .join("\n")
-          .trim();
+        const lines = [];
+        let block = null;
+        for (const el of spans) {
+          const owner = el.closest(DRAFT_BLOCK_SELECTOR) || el;
+          if (owner !== block) {
+            lines.push("");
+            block = owner;
+          }
+          lines[lines.length - 1] += el.textContent;
+        }
+        const text = lines.join("\n").trim();
         if (text) posts.push({ text, images: [] });
       }
     }
