@@ -233,6 +233,19 @@ describe("removing mentions that do not exist", () => {
     expect(record.text).toBe("hello");
   });
 
+  it("removes the words of the via attribution X adds with a mention that does not resolve", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    const record = await post("Title https://example.com/v @YouTubeより");
+    expect(record.text).toBe("Title https://example.com/v");
+  });
+
+  it("keeps the via attribution X adds with a mention that resolves", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    handles["real.test"] = "did:example:real";
+    const record = await post("Title https://example.com/v via @real.test");
+    expect(record.text).toBe("Title https://example.com/v via @real.test");
+  });
+
   it("keeps a mention whose lookup failed", async () => {
     storage.areas.sync.removeInvalidMentions = true;
     handles["flaky.test"] = "error";

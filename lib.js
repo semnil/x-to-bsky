@@ -247,6 +247,86 @@ function removeMentions(text, mentions) {
   return out;
 }
 
+// The words X puts around "@name" in the "via @name" it adds at the end of a post shared from another site
+// (an X share link with a `via` account), as [before, after] pairs, for the languages of the X web clients
+const VIA_ATTRIBUTION_FORMS = [
+  ["", " által"], // hu (earlier client)
+  ["", " aracılığıyla"], // tr, tr (earlier client)
+  ["", " megosztásán keresztül"], // hu
+  ["", " के ज़रिए"], // hi
+  ["", " के द्वारा"], // hi (earlier client)
+  ["", " यांच्याकडून"], // mr (earlier client)
+  ["", " মারফত"], // bn (earlier client)
+  ["", " મારફતે"], // gu (earlier client)
+  ["", " வழியாக"], // ta (earlier client)
+  ["", " ಮೂಲಕ"], // kn (earlier client)
+  ["", "さん経由"], // ja
+  ["", "より"], // ja (earlier client)
+  ["a través de ", ""], // ca, es (earlier client)
+  ["Honen bidez: ", ""], // eu (earlier client)
+  ["Izvor: ", ""], // hr (earlier client)
+  ["käyttäen ", ""], // fi (earlier client)
+  ["käyttäjältä ", ""], // fi
+  ["lewat ", ""], // id (earlier client)
+  ["melalui ", ""], // id, msa, ms (earlier client)
+  ["přes ", ""], // cs
+  ["prin ", ""], // ro, ro (earlier client)
+  ["prostřednictvím ", ""], // cs (earlier client)
+  ["prostredníctvom ", ""], // sk, sk (earlier client)
+  ["przez ", ""], // pl, pl (earlier client)
+  ["putem računa ", ""], // hr
+  ["qua ", ""], // vi, vi (earlier client)
+  ["sa pamamagitan ng ", ""], // fil (earlier client)
+  ["trí ", ""], // ga (earlier client)
+  ["via ", ""], // da, de, en, en-gb, fil, fr, it, nl, no, pt, sv, ca (earlier client), da (earlier client), de (earlier client), en-GB (earlier client), fr (earlier client), it (earlier client), nb (earlier client), nl (earlier client), pt (earlier client), sv (earlier client)
+  ["vía ", ""], // es, gl (earlier client)
+  ["μέσω ", ""], // el, el (earlier client)
+  ["преко ", ""], // sr
+  ["преко корисника ", ""], // sr (earlier client)
+  ["через ", ""], // ru, uk, ru (earlier client), uk (earlier client)
+  ["чрез ", ""], // bg, bg (earlier client)
+  ["דרך ", ""], // he, he (earlier client)
+  ["از طریق ", ""], // fa
+  ["ازطریق ", ""], // fa (earlier client)
+  ["بذریعہ ", ""], // ur (earlier client)
+  ["عبر ", ""], // ar, ar-x-fm, ar-x-fm (earlier client), ar (earlier client)
+  ["द्वारे ", ""], // mr
+  ["মাধ্যমে ", ""], // bn
+  ["મારફતે ", ""], // gu
+  ["வழியாக ", ""], // ta
+  ["ಮೂಲಕ ", ""], // kn
+  ["ผ่าน ", ""], // th, th (earlier client)
+  ["출처 ", ""], // ko (earlier client)
+  ["출처: ", ""], // ko
+  ["來自 ", ""], // zh-Hant (earlier client)
+  ["来自 ", ""], // zh (earlier client)
+  ["透過 ", ""], // zh-tw
+  ["通过 ", ""], // zh-cn
+];
+
+/**
+ * The range of the "via @name" that X adds at the end of a shared post, when `mention` is its name:
+ * the text ends with one of VIA_ATTRIBUTION_FORMS around the mention (trailing whitespace aside), and the form
+ * starts the text or follows whitespace. Otherwise the range of the mention alone.
+ * @param {string} text
+ * @param {{ start: number, end: number }} mention - a range from findMentions
+ * @returns {{ start: number, end: number }}
+ */
+function withViaAttribution(text, mention) {
+  const before = text.slice(0, mention.start);
+  const after = text.slice(mention.end).trimEnd();
+  let range = { start: mention.start, end: mention.end };
+  for (const [prefix, suffix] of VIA_ATTRIBUTION_FORMS) {
+    if (after !== suffix || !before.endsWith(prefix)) continue;
+    const start = mention.start - prefix.length;
+    if (start > 0 && !/\s/.test(text[start - 1])) continue;
+    if (start < range.start || mention.end + suffix.length > range.end) {
+      range = { start, end: mention.end + suffix.length };
+    }
+  }
+  return range;
+}
+
 // ─── URL Shortening ──────────────────────────────────
 
 const URL_DISPLAY_LIMIT = 28;
@@ -454,6 +534,8 @@ export {
   parseFacets,
   findMentions,
   removeMentions,
+  VIA_ATTRIBUTION_FORMS,
+  withViaAttribution,
   extractFirstUrl,
   calcCoverRect,
   isPublicHttpUrl,

@@ -7,6 +7,7 @@ import {
   parseFacets,
   findMentions,
   removeMentions,
+  withViaAttribution,
   FACET_MENTION,
   extractFirstUrl,
   isPublicHttpUrl,
@@ -172,13 +173,15 @@ async function resolveHandle(handle) {
 }
 
 /**
- * Remove the mentions whose handle the service says does not resolve.
+ * Remove the mentions whose handle the service says does not resolve, with the words of the
+ * "via @name" X adds at the end of a shared post when the mention is its name.
  * A mention whose lookup failed is kept.
  */
 async function removeUnresolvableMentions(text) {
   const mentions = findMentions(text);
   const dids = await Promise.all(mentions.map((mention) => lookupHandle(mention.handle)));
-  return removeMentions(text, mentions.filter((_, i) => dids[i] === null));
+  const removed = mentions.filter((_, i) => dids[i] === null);
+  return removeMentions(text, removed.map((mention) => withViaAttribution(text, mention)));
 }
 
 /**
