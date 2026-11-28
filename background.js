@@ -602,22 +602,21 @@ async function createPost(text, images = [], parent = null, root = null, sess = 
 /**
  * Post a thread to Bluesky.
  * Auto-splits posts exceeding MAX_GRAPHEMES and chains them as replies.
- * @param {Array} thread - [{ text, images, quoteUrl? }]; `quoteUrl` is added on a line of its own after the text
- * @param {{ via?: string|null, text?: string|null }|null} [share] - the X share page the thread was written on;
- *   its account's "via @name" at the end of the first post is removed with the mention when the mention does not resolve
+ * @param {Array} thread - [{ text, images, quoteUrl?, share? }]; `quoteUrl` is added on a line of its own after the text.
+ *   `share` ({ via, text }) is the X share page that filled in the post: its account's "via @name" at the end of the post
+ *   is removed with the mention when the mention does not resolve
  */
-async function postThread(thread, share = null) {
+async function postThread(thread) {
   const sess = await createSession();
 
   const { removeInvalidMentions } = await readSettings(["removeInvalidMentions"]);
-  const viaAccount = shareViaAccount(share);
 
   // Expand: shorten long URLs, then split any remaining long posts
   const expanded = [];
-  for (const [index, post] of thread.entries()) {
+  for (const post of thread) {
     let source = post.text;
     if (removeInvalidMentions) {
-      source = await removeUnresolvableMentions(source, index === 0 ? viaAccount : null);
+      source = await removeUnresolvableMentions(source, shareViaAccount(post.share));
     }
     if (post.quoteUrl) source = source ? `${source}\n${post.quoteUrl}` : post.quoteUrl;
     if (source !== post.text && !source.trim() && !post.images?.length) continue;
@@ -666,7 +665,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     // Support both legacy { text } and new { thread } format
     const thread = msg.thread || [{ text: msg.text, images: [] }];
 
-    postThread(thread, msg.share)
+    postThread(thread)
       .then((results) => {
         sendResponse({ ok: true, uri: results[0]?.uri, postCount: results.length });
       })

@@ -347,6 +347,10 @@
       }
     }
 
+    // The share page goes with the first post of the compose, the one X filled in, before empty posts are dropped
+    const share = posts.length > 0 ? extractShare() : null;
+    if (share) posts[0].share = share;
+
     const filtered = posts.filter((p) => p.text || p.images.length > 0);
 
     // The quoted tweet URL goes with the first post if enabled; background.js adds it after the text
@@ -425,7 +429,7 @@
     }
 
     try {
-      sendMessageWithWakeup({ type: "POST_TO_BSKY", thread, share: extractShare() }, (res, err) => {
+      sendMessageWithWakeup({ type: "POST_TO_BSKY", thread }, (res, err) => {
         if (err) {
           showToast(translate(i18n, "extensionError"), true);
           return;

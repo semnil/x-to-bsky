@@ -383,19 +383,27 @@ window.__sent = [];
 
   it("sends the via account of the earlier client's share page", async () => {
     const msg = await sent("/intent/post?url=https%3A%2F%2Fyoutu.be%2Fabc&text=Title&via=YouTube", TEXTAREA);
-    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
-    expect(msg.share).toEqual({ via: "YouTube", text: "Title" });
+    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [], share: { via: "YouTube", text: "Title" } }]);
   }, 30000);
 
   it("sends the text of the new client's share page", async () => {
     const msg = await sent("/compose/post?original_referer=https%3A%2F%2Fyoutu.be%2Fabc&text=Title+https%3A%2F%2Fyoutu.be%2Fabc+via+%40YouTube", TEXTAREA);
-    expect(msg.share).toEqual({ via: null, text: "Title https://youtu.be/abc via @YouTube" });
+    expect(msg.thread[0].share).toEqual({ via: null, text: "Title https://youtu.be/abc via @YouTube" });
   }, 30000);
 
   it("sends no share page from other pages", async () => {
-    expect((await sent("/home", TEXTAREA)).share).toBeNull();
-    expect((await sent("/compose/post", TEXTAREA)).share).toBeNull();
-    expect((await sent("/search?q=a&text=b&via=c", TEXTAREA)).share).toBeNull();
+    expect((await sent("/home", TEXTAREA)).thread[0].share).toBeUndefined();
+    expect((await sent("/compose/post", TEXTAREA)).thread[0].share).toBeUndefined();
+    expect((await sent("/search?q=a&text=b&via=c", TEXTAREA)).thread[0].share).toBeUndefined();
+  }, 30000);
+
+  it("sends the share page with the first post only, and not with the next when the first is empty", async () => {
+    const page = "/intent/post?url=https%3A%2F%2Fyoutu.be%2Fabc&text=Title&via=YouTube";
+    const second = `<div data-testid="tweetTextarea_1"><div data-block="true"><span data-text="true">next</span></div></div>`;
+    const both = await sent(page, TEXTAREA + second);
+    expect(both.thread.map((p) => p.share)).toEqual([{ via: "YouTube", text: "Title" }, undefined]);
+    const firstEmpty = await sent(page, `<div data-testid="tweetTextarea_0"></div>${second}`);
+    expect(firstEmpty.thread).toEqual([{ text: "next", images: [] }]);
   }, 30000);
 
   it("reads a line of the DraftJS fallback whole, and breaks only between lines", async () => {

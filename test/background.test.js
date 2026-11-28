@@ -51,16 +51,21 @@ function post(text) {
   });
 }
 
-/** Cross-post `thread`, written on the X share page `share` when given, and return the whole response. */
-function postThreadResponse(thread, share) {
+/** Cross-post `thread` and return the whole response. */
+function postThreadResponse(thread) {
   return new Promise((resolve) => {
-    listener({ type: "POST_TO_BSKY", thread, ...(share === undefined ? {} : { share }) }, {}, resolve);
+    listener({ type: "POST_TO_BSKY", thread }, {}, resolve);
   });
 }
 
-/** Cross-post `thread` written on the X share page `share`, and return the texts createRecord received. */
+/**
+ * Cross-post `thread` (texts or posts), its first post filled in by the X share page `share` when given,
+ * and return the texts createRecord received.
+ */
 async function sharedTexts(thread, share) {
-  const res = await postThreadResponse(thread.map((p) => (typeof p === "string" ? { text: p, images: [] } : p)), share);
+  const posts = thread.map((p) => (typeof p === "string" ? { text: p, images: [] } : p));
+  if (share) posts[0] = { ...posts[0], share };
+  const res = await postThreadResponse(posts);
   if (!res.ok) throw new Error(res.code);
   return records.map((r) => r.record.text);
 }
@@ -276,6 +281,13 @@ describe("removing mentions that do not exist", () => {
     storage.areas.sync.removeInvalidMentions = true;
     const texts = await sharedTexts(["Title https://example.com/v via @YouTube", "Contact us via @YouTube"], { via: "YouTube", text: "Title" });
     expect(texts).toEqual(["Title https://example.com/v", "Contact us via"]);
+  });
+
+  it("does not take the share page to the next post when the post it filled in is dropped", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    const share = { via: "desk", text: "Title" };
+    const texts = await sharedTexts([{ text: "@unused", images: [], share }, "Ảnh chụp hôm qua @desk"]);
+    expect(texts).toEqual(["Ảnh chụp hôm qua"]);
   });
 
   it("keeps the via attribution with a mention that resolves", async () => {
