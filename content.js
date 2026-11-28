@@ -363,17 +363,22 @@
   }
 
   /**
-   * The X share page the compose is on: the `via` account in its address (the earlier X web client keeps it)
-   * and its `text`, which the new X web client fills with the whole text, "via @name" included.
-   * Null on any other page.
+   * The X share page the compose is on. The earlier X web client stays on /intent/post or /intent/tweet with the
+   * share link's `via` account in the address: { via, text: null }. The new X web client opens /compose/post with
+   * the whole text it filled in, "via @name" included, as `text`: { via: null, text }. Null on any other page, and on
+   * a share page without them.
    * @returns {{ via: string|null, text: string|null }|null}
    */
   function extractShare() {
-    if (!SHARE_PAGE_RE.test(location.pathname)) return null;
+    const page = SHARE_PAGE_RE.exec(location.pathname);
+    if (!page) return null;
     const params = new URLSearchParams(location.search);
-    const via = params.get("via") || null;
-    const text = params.get("text") || null;
-    return via || text ? { via, text } : null;
+    if (page[1].startsWith("intent/")) {
+      const via = params.get("via");
+      return via ? { via, text: null } : null;
+    }
+    const text = params.get("text");
+    return text ? { via: null, text } : null;
   }
 
   // ─── Message Helpers ─────────────────────────────────────

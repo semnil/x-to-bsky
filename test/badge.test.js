@@ -383,7 +383,7 @@ window.__sent = [];
 
   it("sends the via account of the earlier client's share page", async () => {
     const msg = await sent("/intent/post?url=https%3A%2F%2Fyoutu.be%2Fabc&text=Title&via=YouTube", TEXTAREA);
-    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [], share: { via: "YouTube", text: "Title" } }]);
+    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [], share: { via: "YouTube", text: null } }]);
   }, 30000);
 
   it("sends the text of the new client's share page", async () => {
@@ -397,11 +397,17 @@ window.__sent = [];
     expect((await sent("/search?q=a&text=b&via=c", TEXTAREA)).thread[0].share).toBeUndefined();
   }, 30000);
 
+  it("sends no text from the earlier client's share page, and no via from the new one's", async () => {
+    expect((await sent("/intent/tweet?text=Ảnh+chụp+hôm+qua+%40desk", TEXTAREA)).thread[0].share).toBeUndefined();
+    expect((await sent("/intent/post?text=Title&via=YouTube", TEXTAREA)).thread[0].share).toEqual({ via: "YouTube", text: null });
+    expect((await sent("/compose/post?text=Title&via=YouTube", TEXTAREA)).thread[0].share).toEqual({ via: null, text: "Title" });
+  }, 30000);
+
   it("sends the share page with the first post only, and not with the next when the first is empty", async () => {
     const page = "/intent/post?url=https%3A%2F%2Fyoutu.be%2Fabc&text=Title&via=YouTube";
     const second = `<div data-testid="tweetTextarea_1"><div data-block="true"><span data-text="true">next</span></div></div>`;
     const both = await sent(page, TEXTAREA + second);
-    expect(both.thread.map((p) => p.share)).toEqual([{ via: "YouTube", text: "Title" }, undefined]);
+    expect(both.thread.map((p) => p.share)).toEqual([{ via: "YouTube", text: null }, undefined]);
     const firstEmpty = await sent(page, `<div data-testid="tweetTextarea_0"></div>${second}`);
     expect(firstEmpty.thread).toEqual([{ text: "next", images: [] }]);
   }, 30000);

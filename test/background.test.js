@@ -247,7 +247,7 @@ describe("removing mentions that do not exist", () => {
 
   it("removes the words of the via attribution on the share page that names its account", async () => {
     storage.areas.sync.removeInvalidMentions = true;
-    expect(await sharedTexts(["Title https://example.com/v @YouTubeより"], { via: "YouTube", text: "Title" })).toEqual(["Title https://example.com/v"]);
+    expect(await sharedTexts(["Title https://example.com/v @YouTubeより"], { via: "YouTube", text: null })).toEqual(["Title https://example.com/v"]);
   });
 
   it("compares the account of the share page without case", async () => {
@@ -274,18 +274,32 @@ describe("removing mentions that do not exist", () => {
 
   it("keeps the words of a via attribution of another account on a share page", async () => {
     storage.areas.sync.removeInvalidMentions = true;
-    expect(await sharedTexts(["Title https://example.com/v via @friend"], { via: "YouTube", text: "Title" })).toEqual(["Title https://example.com/v via"]);
+    expect(await sharedTexts(["Title https://example.com/v via @friend"], { via: "YouTube", text: null })).toEqual(["Title https://example.com/v via"]);
   });
 
   it("keeps the words of a via attribution in a later post of a thread on a share page", async () => {
     storage.areas.sync.removeInvalidMentions = true;
-    const texts = await sharedTexts(["Title https://example.com/v via @YouTube", "Contact us via @YouTube"], { via: "YouTube", text: "Title" });
+    const texts = await sharedTexts(["Title https://example.com/v via @YouTube", "Contact us via @YouTube"], { via: "YouTube", text: null });
     expect(texts).toEqual(["Title https://example.com/v", "Contact us via"]);
+  });
+
+  it("keeps the words written before the account on a share page without a link before them", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    expect(await sharedTexts(["Ảnh chụp hôm qua @desk"], { via: "desk", text: null })).toEqual(["Ảnh chụp hôm qua"]);
+    expect(await sharedTexts(["Ảnh chụp hôm qua @desk"], { via: null, text: "Ảnh chụp hôm qua @desk" })).toEqual(["Ảnh chụp hôm qua", "Ảnh chụp hôm qua"]);
+  });
+
+  it("keeps the words written over the new client's text, and a form other than the one it added", async () => {
+    storage.areas.sync.removeInvalidMentions = true;
+    const share = { via: null, text: "Title https://example.com/v via @desk" };
+    expect(await sharedTexts(["Ảnh chụp hôm qua @desk"], share)).toEqual(["Ảnh chụp hôm qua"]);
+    expect(await sharedTexts(["Title https://example.com/v @deskより"], share)).toEqual(["Ảnh chụp hôm qua", "Title https://example.com/v より"]);
+    expect(await sharedTexts(["Title https://example.com/v via @desk"], share)).toEqual(["Ảnh chụp hôm qua", "Title https://example.com/v より", "Title https://example.com/v"]);
   });
 
   it("does not take the share page to the next post when the post it filled in is dropped", async () => {
     storage.areas.sync.removeInvalidMentions = true;
-    const share = { via: "desk", text: "Title" };
+    const share = { via: "desk", text: null };
     const texts = await sharedTexts([{ text: "@unused", images: [], share }, "Ảnh chụp hôm qua @desk"]);
     expect(texts).toEqual(["Ảnh chụp hôm qua"]);
   });
@@ -293,13 +307,13 @@ describe("removing mentions that do not exist", () => {
   it("keeps the via attribution with a mention that resolves", async () => {
     storage.areas.sync.removeInvalidMentions = true;
     handles["real.test"] = "did:example:real";
-    expect(await sharedTexts(["Title https://example.com/v via @real.test"], { via: "real.test", text: "Title" })).toEqual(["Title https://example.com/v via @real.test"]);
+    expect(await sharedTexts(["Title https://example.com/v via @real.test"], { via: "real.test", text: null })).toEqual(["Title https://example.com/v via @real.test"]);
   });
 
   it("adds the quoted post's URL after removing the via attribution", async () => {
     storage.areas.sync.removeInvalidMentions = true;
     const quoteUrl = "https://x.com/someone/status/1";
-    const share = { via: "YouTube", text: "Title" };
+    const share = { via: "YouTube", text: null };
     expect(await sharedTexts([{ text: "Title https://example.com/v via @YouTube", images: [], quoteUrl }], share)).toEqual([`Title https://example.com/v\n${quoteUrl}`]);
   });
 

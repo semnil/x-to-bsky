@@ -328,16 +328,31 @@ function withViaAttribution(text, mention) {
 }
 
 /**
- * The name in the "via @name" at the end of `text` (one of VIA_ATTRIBUTION_FORMS around the last mention),
+ * The range of the "via @name" X adds after the shared link and its hashtags, when `mention` is its name:
+ * the range withViaAttribution gives, when it is wider than the mention and the word before it is a URL or a hashtag.
+ * Null otherwise.
+ * @param {string} text
+ * @param {{ start: number, end: number }} mention - a range from findMentions
+ * @returns {{ start: number, end: number }|null}
+ */
+function sharedViaAttribution(text, mention) {
+  const range = withViaAttribution(text, mention);
+  if (range.start === mention.start && range.end === mention.end) return null;
+  const word = text.slice(0, range.start).trimEnd().split(/\s/).pop();
+  return /^https?:\/\/\S+$/.test(word) || /^#\S+$/.test(word) ? range : null;
+}
+
+/**
+ * The "via @name" at the end of `text` (sharedViaAttribution of its last mention): its account and its words,
  * or null when the text does not end with one.
  * @param {string} text
- * @returns {string|null}
+ * @returns {{ account: string, phrase: string }|null}
  */
-function viaAccountIn(text) {
+function viaAttributionIn(text) {
   const last = findMentions(text).at(-1);
   if (!last) return null;
-  const range = withViaAttribution(text, last);
-  return range.start !== last.start || range.end !== last.end ? last.handle : null;
+  const range = sharedViaAttribution(text, last);
+  return range ? { account: last.handle, phrase: text.slice(range.start, range.end) } : null;
 }
 
 // ─── URL Shortening ──────────────────────────────────
@@ -549,7 +564,8 @@ export {
   removeMentions,
   VIA_ATTRIBUTION_FORMS,
   withViaAttribution,
-  viaAccountIn,
+  sharedViaAttribution,
+  viaAttributionIn,
   extractFirstUrl,
   calcCoverRect,
   isPublicHttpUrl,

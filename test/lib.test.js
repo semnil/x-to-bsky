@@ -15,7 +15,8 @@ import {
   removeMentions,
   VIA_ATTRIBUTION_FORMS,
   withViaAttribution,
-  viaAccountIn,
+  sharedViaAttribution,
+  viaAttributionIn,
   extractFirstUrl,
   calcCoverRect,
   isPublicHttpUrl,
@@ -675,18 +676,42 @@ describe("withViaAttribution", () => {
     expect(remove(`${SHARED} obvia @YouTube`, ["YouTube"])).toBe(`${SHARED} obvia`);
   });
 
-  it("finds the account at the end of a text with viaAccountIn", () => {
-    expect(viaAccountIn(`${SHARED} via @YouTube`)).toBe("YouTube");
-    expect(viaAccountIn(`${SHARED} @YouTubeさん経由`)).toBe("YouTube");
-    expect(viaAccountIn(`${SHARED} @YouTube`)).toBeNull();
-    expect(viaAccountIn(`via @YouTube ${SHARED}`)).toBeNull();
-    expect(viaAccountIn(SHARED)).toBeNull();
-  });
-
   it("returns the range of the mention when no form matches", () => {
     const text = "hello @ghost";
     const [mention] = findMentions(text);
     expect(withViaAttribution(text, mention)).toEqual({ start: mention.start, end: mention.end });
+  });
+});
+
+describe("sharedViaAttribution / viaAttributionIn", () => {
+  const SHARED = "Title https://youtu.be/abc";
+  const range = (text) => {
+    const r = sharedViaAttribution(text, findMentions(text).at(-1));
+    return r && text.slice(r.start, r.end);
+  };
+
+  it("finds a form right after a URL or a hashtag", () => {
+    expect(range(`${SHARED} via @YouTube`)).toBe("via @YouTube");
+    expect(range(`${SHARED} #music #live @YouTubeより`)).toBe("@YouTubeより");
+  });
+
+  it("finds no form after a word that is not a URL or a hashtag", () => {
+    expect(range("Contact us via @desk")).toBeNull();
+    expect(range("Ảnh chụp hôm qua @desk")).toBeNull();
+    expect(range(`${SHARED} yesterday qua @desk`)).toBeNull();
+    expect(range("via @desk")).toBeNull();
+  });
+
+  it("finds no form when the mention has none", () => {
+    expect(range(`${SHARED} @YouTube`)).toBeNull();
+  });
+
+  it("gives the account and the words of the form at the end of a text", () => {
+    expect(viaAttributionIn(`${SHARED} via @YouTube`)).toEqual({ account: "YouTube", phrase: "via @YouTube" });
+    expect(viaAttributionIn(`${SHARED} @YouTubeさん経由`)).toEqual({ account: "YouTube", phrase: "@YouTubeさん経由" });
+    expect(viaAttributionIn(`via @YouTube ${SHARED}`)).toBeNull();
+    expect(viaAttributionIn("Ảnh chụp hôm qua @desk")).toBeNull();
+    expect(viaAttributionIn(SHARED)).toBeNull();
   });
 });
 

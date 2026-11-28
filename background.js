@@ -7,8 +7,8 @@ import {
   parseFacets,
   findMentions,
   removeMentions,
-  withViaAttribution,
-  viaAccountIn,
+  sharedViaAttribution,
+  viaAttributionIn,
   FACET_MENTION,
   extractFirstUrl,
   isPublicHttpUrl,
@@ -174,33 +174,39 @@ async function resolveHandle(handle) {
 }
 
 /**
- * Remove the mentions whose handle the service says does not resolve. A mention of `viaAccount`
- * (compared without case) is removed with the words of the "via @name" X adds at the end of a shared post.
+ * Remove the mentions whose handle the service says does not resolve. A mention of `via.account`
+ * (compared without case) is removed with the words of the "via @name" X adds after the shared link
+ * (sharedViaAttribution), when those words are `via.phrase` or `via.phrase` is null; any other mention alone.
  * A mention whose lookup failed is kept.
  * @param {string} text
- * @param {string|null} [viaAccount] - the account the X share page names, or null
+ * @param {{ account: string, phrase: string|null }|null} [via] - the "via @name" of the X share page, or null
  */
-async function removeUnresolvableMentions(text, viaAccount = null) {
+async function removeUnresolvableMentions(text, via = null) {
   const mentions = findMentions(text);
   const dids = await Promise.all(mentions.map((mention) => lookupHandle(mention.handle)));
   const removed = mentions.filter((_, i) => dids[i] === null);
-  const via = viaAccount?.toLowerCase();
+  const account = via?.account.toLowerCase();
   return removeMentions(
     text,
-    removed.map((mention) => (via && mention.handle.toLowerCase() === via ? withViaAttribution(text, mention) : mention)),
+    removed.map((mention) => {
+      if (!account || mention.handle.toLowerCase() !== account) return mention;
+      const range = sharedViaAttribution(text, mention);
+      if (!range || (via.phrase !== null && text.slice(range.start, range.end) !== via.phrase)) return mention;
+      return range;
+    }),
   );
 }
 
 /**
- * The account the X share page the post was written on names in its "via @name": the `via`
- * of its address, or else the name at the end of the text it filled in.
+ * The "via @name" of the X share page that filled in a post: the `via` account of the earlier X web client's
+ * address (any form of the phrase), or the account and the words of the phrase at the end of the new client's `text`.
  * @param {{ via?: string|null, text?: string|null }|null|undefined} share
- * @returns {string|null}
+ * @returns {{ account: string, phrase: string|null }|null}
  */
-function shareViaAccount(share) {
+function shareVia(share) {
   if (!share) return null;
-  if (share.via) return share.via;
-  return share.text ? viaAccountIn(share.text) : null;
+  if (share.via) return { account: share.via, phrase: null };
+  return share.text ? viaAttributionIn(share.text) : null;
 }
 
 /**
@@ -616,7 +622,7 @@ async function postThread(thread) {
   for (const post of thread) {
     let source = post.text;
     if (removeInvalidMentions) {
-      source = await removeUnresolvableMentions(source, shareViaAccount(post.share));
+      source = await removeUnresolvableMentions(source, shareVia(post.share));
     }
     if (post.quoteUrl) source = source ? `${source}\n${post.quoteUrl}` : post.quoteUrl;
     if (source !== post.text && !source.trim() && !post.images?.length) continue;
