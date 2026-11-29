@@ -309,7 +309,7 @@ describe.skipIf(!chromePath)(chromePath ? "content.js sending a post (headless C
   let chrome;
   let sessionId;
   let served = { html: "", stub: "" };
-  const FILES = { "/__ext/shared.js": "shared.js", "/__ext/settings.js": "settings.js", "/__ext/content.js": "content.js" };
+  const FILES = { "/__ext/shared.js": "shared.js", "/__ext/settings.js": "settings.js", "/__ext/content.js": "content.js", "/__ext/content.css": "content.css" };
   const LINE = `<div data-block="true"><span data-text="true">Title </span><span data-text="true">https://youtu.be/abc</span><span data-text="true"> via </span><span data-text="true">@YouTube</span></div>`;
   const TEXTAREA = `<div data-testid="tweetTextarea_0">${LINE}</div>`;
 
@@ -320,16 +320,16 @@ describe.skipIf(!chromePath)(chromePath ? "content.js sending a post (headless C
   }
 
   /**
-   * Open `https://x.com${address}` with `compose` in its body and `sync` settings, click the post button,
-   * and return the POST_TO_BSKY message content.js sends.
+   * Open `https://x.com${address}` with `compose` in its body and `sync` settings,
+   * optionally adding the legacy post button, and wait for content.js to take its settings.
    */
-  async function sent(address, compose, sync = {}) {
+  async function openCompose(address, compose, sync = {}, legacyButton = true) {
     served = {
       stub: `${stub({ local: { bskyHandle: "alice.bsky.social" }, sync: { crosspostEnabled: true, ...sync } })}
 window.__sent = [];
 { const send = chrome.runtime.sendMessage; chrome.runtime.sendMessage = (msg, cb) => { window.__sent.push(msg); send(msg, cb); }; }`,
-      html: `<!doctype html><html><head><meta charset="utf-8"></head><body>${compose}
-<button data-testid="tweetButtonInline" type="button">Post</button>
+      html: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/__ext/content.css"></head><body>${compose}
+${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</button>' : ''}
 <script src="/__ext/stub.js"></script><script src="/__ext/shared.js"></script><script src="/__ext/settings.js"></script>${READS}<script src="/__ext/content.js"></script>
 </body></html>`,
     };
@@ -339,8 +339,13 @@ window.__sent = [];
       if (Date.now() > deadline) throw new Error("content.js did not read its settings");
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    await evaluate('__settle()');
+  }
+
+  /** Read the message sent by a click on the compose button. */
+  async function sent(address, compose, sync = {}) {
+    await openCompose(address, compose, sync);
     return evaluate(`(async () => {
-      await __settle();
       document.querySelector('[data-testid="tweetButtonInline"]').click();
       for (let i = 0; i < 100; i++) {
         const msg = __sent.find((m) => m.type === "POST_TO_BSKY");
@@ -361,7 +366,10 @@ window.__sent = [];
       let type = "text/javascript";
       if (url.origin !== "https://x.com") body = undefined;
       else if (url.pathname === "/__ext/stub.js") body = served.stub;
-      else if (FILES[url.pathname]) body = fs.readFileSync(FILES[url.pathname], "utf8");
+      else if (FILES[url.pathname]) {
+        body = fs.readFileSync(FILES[url.pathname], "utf8");
+        if (url.pathname.endsWith('.css')) type = 'text/css';
+      }
       else if (!url.pathname.startsWith("/__ext/")) { body = served.html; type = "text/html"; }
       if (body === undefined) {
         chrome.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, eventSession).catch(() => {});
@@ -451,4 +459,315 @@ window.__sent = [];
     expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [], quoteUrl: "https://x.com/someone/status/1" }]);
     expect((await sent("/home", TEXTAREA + quote)).thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
   }, 30000);
+
+  const NATIVE_FORM = fs.readFileSync(new URL("./fixtures/native-compose.html", import.meta.url), "utf8");
+  const NATIVE_POST = 'button[data-slot="xds-button"].bg-btn-primary';
+
+  /** Type into one form, click its enabled post button and wait for the recorded request. */
+  async function nativePost(index, text) {
+    return evaluate(`(async () => {
+      const form = document.querySelectorAll('form')[${index}];
+      form.querySelector('textarea').value = ${JSON.stringify(text)};
+      const button = form.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.querySelector('span').click();
+      for (let i = 0; i < 100; i++) {
+        const msg = __sent.find((m) => m.type === 'POST_TO_BSKY');
+        if (msg) return msg;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return null;
+    })()`);
+  }
+
+  it("recognizes only the native form's post button and reads the live textarea value", async () => {
+    await openCompose('/home', NATIVE_FORM, {}, false);
+    expect(await evaluate(`Array.from(document.querySelectorAll('button')).filter(b => b.querySelector('.xtobsky-badge')).map(b => b.textContent.trim())`)).toEqual(['Post']);
+    const text = 'First 日本語 #test @example.test\n\nhttps://example.com/ 😀';
+    expect((await nativePost(0, text))?.thread).toEqual([{text, images: []}]);
+  }, 30000);
+
+  it("takes only the clicked native form, ignoring another draft and a legacy editor", async () => {
+    await openCompose('/home', TEXTAREA + NATIVE_FORM + NATIVE_FORM, {}, false);
+    await evaluate(`document.querySelector('textarea').value = 'Other private draft'`);
+    expect((await nativePost(1, 'Chosen draft'))?.thread).toEqual([{text: 'Chosen draft', images: []}]);
+  }, 30000);
+
+  it("does not hook native toolbar controls or a primary button outside a compose form", async () => {
+    await openCompose('/home', NATIVE_FORM + '<button data-slot="xds-button" class="bg-btn-primary">Outside</button>', {}, false);
+    expect(await evaluate(`(() => {
+      const controls = [...document.querySelectorAll('button:not(.bg-btn-primary)'), document.body.lastElementChild].filter(b => b?.tagName === 'BUTTON');
+      const outside = document.querySelector('body > button');
+      controls.push(outside);
+      controls.forEach(b => b.click());
+      return {badges:controls.filter(b => b.querySelector('.xtobsky-badge')).length, messages:__sent, toast:document.querySelector('#xtobsky-toast')?.textContent};
+    })()`)).toEqual({badges:0, messages:[]});
+  }, 30000);
+
+  it("ignores a click on a child of a disabled native post button", async () => {
+    await openCompose('/home', NATIVE_FORM, {}, false);
+    expect(await evaluate(`(() => {
+      document.querySelector('textarea').value = 'Unsubmitted';
+      document.querySelector(${JSON.stringify(NATIVE_POST)}).firstElementChild.dispatchEvent(new MouseEvent('click', {bubbles:true}));
+      return {messages:__sent, toast:document.querySelector('#xtobsky-toast')?.textContent};
+    })()`)).toEqual({messages:[]});
+  }, 30000);
+
+  it("excludes the native avatar and reports an empty compose instead of sending it", async () => {
+    await openCompose('/home', NATIVE_FORM, {}, false);
+    expect(await evaluate(`(async () => {
+      const avatar = document.querySelector('.x-avatar img');
+      await avatar.decode();
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      return {width:avatar.naturalWidth, messages:__sent, toast:document.querySelector('#xtobsky-toast')?.textContent};
+    })()`)).toMatchObject({width:96, messages:[], toast:expect.stringMatching(/no text found|テキストが見つかりません/)});
+  }, 30000);
+
+  it("keeps the native badge outside the button's clip and removes it when disabled in settings", async () => {
+    await openCompose('/home', '<style>.overflow-clip{overflow:clip} button{width:64px;height:36px} button.group svg:not([class*="size-"]){width:18px;height:18px}</style>' + NATIVE_FORM, {}, false);
+    expect(await evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      const badge = button.querySelector('.xtobsky-badge');
+      return {overflow:getComputedStyle(button).overflow, width:badge?.getBoundingClientRect().width, icon:badge?.querySelector('svg').getBoundingClientRect().width};
+    })()`)).toEqual({overflow:'visible', width:20, icon:13});
+    await evaluate(`__fireStorageChange({crosspostEnabled:{newValue:false}},'sync');__settle()`);
+    expect(await evaluate(`({badges:document.querySelectorAll('.xtobsky-badge').length, overflow:getComputedStyle(document.querySelector(${JSON.stringify(NATIVE_POST)})).overflow})`)).toEqual({badges:0, overflow:'clip'});
+  }, 30000);
+
+  it.each([false, true])("upgrades saved legacy defaults on initial or live settings (live=%s)", async (live) => {
+    const customSelectors = {
+      postButton: '[data-testid="tweetButton"], [data-testid="tweetButtonInline"]',
+      tweetTextarea: '[data-testid="tweetTextarea_${n}"]',
+      textSpan: '[data-text="true"]',
+      fallbackEditor: '.DraftEditor-root [data-text="true"]',
+      quoteTweetLink: '[data-testid="quoteTweet"] a[role="link"][href*="/status/"]',
+    };
+    await openCompose('/home', NATIVE_FORM, live ? {} : {customSelectors}, false);
+    if (live) await evaluate(`__fireStorageChange({customSelectors:{newValue:${JSON.stringify(customSelectors)}}},'sync');__settle()`);
+    expect(await evaluate(`document.querySelectorAll('.xtobsky-badge').length`)).toBe(1);
+    expect((await nativePost(0, 'Saved defaults'))?.thread).toEqual([{text:'Saved defaults', images:[]}]);
+  }, 30000);
+
+  it("restores the badge class after X replaces button classes", async () => {
+    await openCompose('/home', '<style>.overflow-clip{overflow:clip}</style>' + NATIVE_FORM, {}, false);
+    await evaluate(`(async () => {
+      document.querySelector(${JSON.stringify(NATIVE_POST)}).classList.remove('xtobsky-post-button');
+      document.body.appendChild(document.createElement('div'));
+      await __settle();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    expect(await evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      return {cls:button.classList.contains('xtobsky-post-button'), overflow:getComputedStyle(button).overflow, position:getComputedStyle(button).position};
+    })()`)).toEqual({cls:true, overflow:'visible', position:'relative'});
+    await evaluate(`__fireStorageChange({crosspostEnabled:{newValue:false}},'sync');__settle()`);
+    expect(await evaluate(`document.querySelectorAll('.xtobsky-badge, .xtobsky-post-button').length`)).toBe(0);
+  }, 30000);
+
+  it("removes and restores badges as native buttons and editors stop matching", async () => {
+    await openCompose('/home', NATIVE_FORM, {}, false);
+    const snapshots = await evaluate(`(async () => {
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      const editor = document.querySelector('textarea');
+      const parent = editor.parentElement;
+      const samples = [];
+      const sample = async () => {
+        await __settle();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        samples.push([!!button.querySelector('.xtobsky-badge'), button.classList.contains('xtobsky-post-button')]);
+      };
+      await sample();
+      editor.remove(); await sample(); parent.appendChild(editor); await sample();
+      button.classList.remove('bg-btn-primary'); await sample(); button.classList.add('bg-btn-primary'); await sample();
+      editor.removeAttribute('aria-autocomplete'); await sample(); editor.setAttribute('aria-autocomplete','list'); await sample();
+      return samples;
+    })()`);
+    expect(snapshots).toEqual([[true,true],[false,false],[true,true],[false,false],[true,true],[false,false],[true,true]]);
+  }, 30000);
+
+  it.each(['[data-editor]', '[data-editor="${n}"]'])("isolates custom editors and quotes by clicked form (%s)", async (tweetTextarea) => {
+    const form = NATIVE_FORM.replace('aria-autocomplete="list"', 'data-editor="0"');
+    const other = form.replace('</form>', '<a href="https://x.com/other/status/1">Private quote</a></form>');
+    await openCompose('/home', other + form, {includeQuoteUrl:true, customSelectors:{postButton:NATIVE_POST,tweetTextarea}}, false);
+    await evaluate(`document.querySelector('textarea').value = 'Private draft'`);
+    expect((await nativePost(1, 'Selected draft'))?.thread).toEqual([{text:'Selected draft', images:[]}]);
+  }, 30000);
+
+  it.each([true, false])("isolates reply context from other forms in one dialog (reply=%s)", async (reply) => {
+    const quote = '<div data-testid="quoteTweet"><a role="link" href="https://x.com/other/status/1">Quote</a></div>';
+    const source = '<div data-testid="tweet">Reply source</div>';
+    const form = NATIVE_FORM.replace('aria-autocomplete="list"', 'data-editor');
+    const other = form.replace('</form>', (reply ? quote : source) + '</form>');
+    const chosen = form.replace('</form>', (reply ? source : '') + '</form>');
+    await openCompose('/home', '<div role="dialog">' + other + chosen + '</div>', {customSelectors:{postButton:NATIVE_POST,tweetTextarea:'[data-editor]'}}, false);
+    const messages = await evaluate(`(async () => {
+      const form = document.querySelectorAll('form')[1];
+      form.querySelector('textarea').value = 'Chosen';
+      const button = form.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread)).toEqual(reply ? [] : [[{text:'Chosen',images:[]}]]);
+  }, 30000);
+
+  it("honors custom post selectors and restores native defaults when reset", async () => {
+    await openCompose('/home', NATIVE_FORM, {customSelectors:{postButton:'#absent'}}, false);
+    expect(await evaluate(`document.querySelectorAll('.xtobsky-badge').length`)).toBe(0);
+    await evaluate(`__fireStorageChange({customSelectors:{}},'sync');__settle()`);
+    expect(await evaluate(`document.querySelectorAll('.xtobsky-badge').length`)).toBe(1);
+  }, 30000);
+
+  it("reads native custom textarea selectors without repeating the same editor", async () => {
+    await openCompose('/home', NATIVE_FORM, {customSelectors:{tweetTextarea:'textarea'}}, false);
+    expect((await nativePost(0, 'Custom editor'))?.thread).toEqual([{text:'Custom editor', images:[]}]);
+  }, 30000);
+
+  it.each([false, true])("keeps editor images in their own row within a multi-editor form (custom=%s)", async (custom) => {
+    const form = custom ? NATIVE_FORM.replace('aria-autocomplete="list"', 'data-editor') : NATIVE_FORM;
+    const settings = custom ? {customSelectors:{postButton:NATIVE_POST,tweetTextarea:'[data-editor]'}} : {};
+    await openCompose('/home', form, settings, false);
+    const result = await evaluate(`(async () => {
+      const form = document.querySelector('form');
+      const first = form.firstElementChild;
+      const second = first.cloneNode(true);
+      form.insertBefore(second, first.nextSibling);
+      const image = (color) => {
+        const img = document.createElement('img');
+        img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="' + color + '"/></svg>');
+        return img;
+      };
+      const red = image('red');
+      const blue = image('blue');
+      first.appendChild(red);
+      second.appendChild(blue);
+      await Promise.all([red.decode(), blue.decode(), ...Array.from(form.querySelectorAll('.x-avatar img')).map(img => img.decode())]);
+      first.querySelector('textarea').value = 'First';
+      second.querySelector('textarea').value = 'Second';
+      const button = form.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      for (let i = 0; i < 100; i++) {
+        const msg = __sent.find(m => m.type === 'POST_TO_BSKY');
+        if (msg) return msg;
+        await new Promise(r => setTimeout(r, 20));
+      }
+      return null;
+    })()`);
+    expect(result.thread.map(p => ({text:p.text, images:p.images.length}))).toEqual([{text:'First',images:1},{text:'Second',images:1}]);
+    expect(result.thread[0].images[0].base64).not.toBe(result.thread[1].images[0].base64);
+  }, 30000);
+
+  it("recognizes the native post button independently of its language and carries share metadata", async () => {
+    await openCompose('/compose/post?text=Shared+link', NATIVE_FORM.replace('>Post<', '>ポストする<'), {}, false);
+    expect((await nativePost(0, 'Shared link'))?.thread).toEqual([{text:'Shared link',images:[],share:{via:null,text:'Shared link'}}]);
+  }, 30000);
+
+  it.each([
+    '[data-testid="tweetTextarea_${n}"], textarea',
+    'textarea, [data-testid="tweetTextarea_${n}"]',
+  ])("reads each editor once with mixed indexed and unindexed selectors (%s)", async (tweetTextarea) => {
+    const form = NATIVE_FORM.replace('</textarea>', 'First</textarea><textarea>Second</textarea>');
+    await openCompose('/home', form, {customSelectors:{tweetTextarea}}, false);
+    // Bound selector queries so a regression fails without hanging the Chrome process.
+    await evaluate(`(() => {
+      const query = Element.prototype.querySelectorAll;
+      let queries = 0;
+      Element.prototype.querySelectorAll = function(selector) {
+        if (selector.includes('tweetTextarea_') && ++queries > 50) throw new Error('Repeated editor query');
+        return query.call(this, selector);
+      };
+    })()`);
+    expect((await nativePost(0, 'First'))?.thread).toEqual([{text:'First',images:[]},{text:'Second',images:[]}]);
+  }, 30000);
+
+  it.each([false, true])("keeps mixed selector order and overlapping numbered editors (overlap=%s)", async (overlap) => {
+    const row = (text, n, plain) => '<section><textarea' + (n === null ? '' : ' data-testid="tweetTextarea_' + n + '"') + (plain ? ' class="plain"' : '') + '>' + text + '</textarea></section>';
+    const markup = '<form>' + row('First',0,false) + row('Second',1,overlap) + row('Third',overlap ? 2 : null,!overlap) + '<button data-testid="tweetButton" type="button">Post</button></form>';
+    await openCompose('/home', markup, {customSelectors:{tweetTextarea:'[data-testid="tweetTextarea_${n}"], .plain'}}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread.map(p => p.text))).toEqual([['First','Second','Third']]);
+  }, 30000);
+
+  it.each([0, 1])("isolates legacy inline and dialog drafts, images and quotes (button=%s)", async (index) => {
+    const image = (color) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="' + color + '"/></svg>');
+    const row = (text,color) => '<section><textarea data-testid="tweetTextarea_0">' + text + '</textarea><img alt="' + text + '" src="' + image(color) + '"></section><button data-testid="tweetButton" type="button">Post</button>';
+    const quote = '<div data-testid="quoteTweet"><a role="link" href="https://x.com/other/status/1">Quote</a></div>';
+    await openCompose('/home', '<main>' + row('Inline','red') + '<div role="dialog">' + row('Dialog','blue') + quote + '</div></main>', {includeQuoteUrl:true}, false);
+    const thread = await evaluate(`(async () => {
+      await Promise.all([...document.querySelectorAll('img')].map(img => img.decode()));
+      document.querySelectorAll('[data-testid="tweetButton"]')[${index}].click();
+      await __settle();
+      return __sent.find(m => m.type === 'POST_TO_BSKY')?.thread;
+    })()`);
+    expect(thread?.length).toBe(1);
+    expect(thread[0].text).toBe(index ? 'Dialog' : 'Inline');
+    expect(thread[0].images.map(img => img.alt)).toEqual([index ? 'Dialog' : 'Inline']);
+    expect(thread[0].quoteUrl).toBe(index ? 'https://x.com/other/status/1' : undefined);
+  }, 30000);
+
+  it.each(['form', 'section', 'div role="dialog"'])("keeps own attachments beside a nested dialog (%s)", async (owner) => {
+    const image = (alt) => '<img alt="' + alt + '" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>') + '">';
+    const picker = '<div role="dialog">' + image('Other') + '<a href="https://x.com/other/status/2">Other quote</a></div>';
+    const markup = '<' + owner + '><div><textarea data-testid="tweetTextarea_0">Own</textarea></div>' + picker + image('Own') + '<a href="https://x.com/own/status/1">Own quote</a><button type="button" data-testid="tweetButton">Post</button></' + owner.split(' ')[0] + '>';
+    await openCompose('/home', markup, {includeQuoteUrl:true}, false);
+    const thread = await evaluate(`(async () => {
+      await Promise.all([...document.images].map(img => img.decode()));
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.find(m => m.type === 'POST_TO_BSKY')?.thread;
+    })()`);
+    expect(thread?.length).toBe(1);
+    expect(thread[0]).toMatchObject({text:'Own',quoteUrl:'https://x.com/own/status/1'});
+    expect(thread[0].images.map(img => img.alt)).toEqual(['Own']);
+  }, 30000);
+
+  it.each([0, 1])("isolates legacy dialog replies from the inline draft (button=%s)", async (index) => {
+    const row = (text) => '<textarea data-testid="tweetTextarea_0">' + text + '</textarea><button data-testid="tweetButton" type="button">Post</button>';
+    await openCompose('/home', row('Inline') + '<div role="dialog"><div data-testid="tweet">Source</div>' + row('Reply') + '</div>', {}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelectorAll('[data-testid="tweetButton"]')[${index}].click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread)).toEqual(index ? [] : [[{text:'Inline',images:[]}]]);
+  }, 30000);
+
+  it.each([
+    {path:'/home', source:'<div data-testid="tweet">Source</div>', postReplies:false, sends:false},
+    {path:'/home', source:'<div data-testid="tweet">Source</div>', postReplies:true, sends:true},
+    {path:'/someone/status/1', source:'', postReplies:false, sends:true},
+    {path:'/home', source:'<div data-testid="quoteTweet"><a role="link" href="https://x.com/other/status/1">Quote</a></div>', postReplies:false, sends:true},
+  ])("uses fallback editors for modal reply detection (%j)", async ({path,source,postReplies,sends}) => {
+    const editor = '<div class="DraftEditor-root"><div data-block><span data-text="true">Fallback</span></div></div>';
+    const markup = '<div role="dialog">' + source + '<form>' + editor + '<button type="button" data-testid="tweetButton">Post</button></form></div>';
+    await openCompose(path, markup, {postReplies}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread)).toEqual(sends ? [[{text:'Fallback',images:[]}]] : []);
+  }, 30000);
+
+  it("keeps native inline replies opt-in on a status page", async () => {
+    await openCompose('/someone/status/1', NATIVE_FORM, {}, false);
+    expect(await evaluate(`(() => {
+      document.querySelector('textarea').value = 'Reply';
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      return __sent;
+    })()`)).toEqual([]);
+    await evaluate(`__fireStorageChange({postReplies:{newValue:true}},'sync');__settle()`);
+    expect((await nativePost(0, 'Reply'))?.thread).toEqual([{text:'Reply',images:[]}]);
+  }, 30000);
+
 });

@@ -1,7 +1,7 @@
 // content.js — Runs on x.com / twitter.com
 // Observes the post button click and sends text + images to background for Bluesky cross-posting.
-// DEFAULT_SELECTORS, translate and errorText are provided by shared.js, and readSettings,
-// settingChanges and localCopyChanges by settings.js (both loaded before this file).
+// Selectors, translate and errorText come from shared.js; readSettings, settingChanges
+// and localCopyChanges come from settings.js (both loaded before this file).
 
 (() => {
   "use strict";
@@ -57,7 +57,7 @@
     if ("includeQuoteUrl" in values) includeQuoteUrl = !!values.includeQuoteUrl;
     if ("postReplies" in values) postReplies = !!values.postReplies;
     if ("customSelectors" in values) {
-      selectors = values.customSelectors ? { ...DEFAULT_SELECTORS, ...values.customSelectors } : { ...DEFAULT_SELECTORS };
+      selectors = resolveSelectors(values.customSelectors);
       removeBadges();
     }
     if ("crosspostEnabled" in values || "bskyHandle" in values || "customSelectors" in values) {
@@ -112,41 +112,59 @@
 
   // ─── DOM Helpers ─────────────────────────────────────────
 
-  /**
-   * Walk up from an element to find the nearest compose container.
-   */
-  function findComposeContainer(el) {
+  /** Return the nearest independently composed form or dialog, or the inline page. */
+  function composeRoot(el) {
+    return el.closest('form, [role="dialog"]') || document;
+  }
+
+  /** Find editors once, without duplicates, in document order within the clicked compose. */
+  function composeEditors(root) {
+    const select = (selector) => [...root.querySelectorAll(selector)].filter((el) => composeRoot(el) === root);
+    if (root !== document && root.matches(NATIVE_COMPOSE_SELECTOR) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
+      return select(NATIVE_EDITOR_SELECTOR);
+    }
+    if (!selectors.tweetTextarea.includes("${n}")) return select(selectors.tweetTextarea);
+    const editors = new Set();
+    for (let n = 0; ; n++) {
+      const before = editors.size;
+      select(selectors.tweetTextarea.replaceAll("${n}", String(n))).forEach((editor) => editors.add(editor));
+      // An unindexed branch can have found the next numbered editor already.
+      if (editors.size === before && n >= editors.size) break;
+    }
+    return [...editors].sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  }
+
+  /** Find nearby media without crossing another editor or compose boundary. */
+  function findComposeContainer(el, root, editors) {
     let container = el;
-    for (let i = 0; i < PARENT_WALK_DEPTH; i++) {
-      if (!container.parentElement || container.parentElement === document.body) break;
-      container = container.parentElement;
+    for (let depth = 0; container !== root && container.parentElement; depth++) {
+      const parent = container.parentElement;
+      if (root === document && (depth >= PARENT_WALK_DEPTH || parent === document.body)) break;
+      if (editors.some((editor) => editor !== el && parent.contains(editor))) break;
+      container = parent;
     }
     return container;
   }
 
   // ─── Text Extraction ────────────────────────────────────
 
-  function getTextareaEl(index) {
-    const sel = selectors.tweetTextarea.replace("${n}", String(index));
-    return document.querySelector(sel);
-  }
-
   /**
    * Extract text from a single compose textarea by index.
    * Returns null if the textarea does not exist.
    */
-  function extractTextAt(index) {
-    const textarea = getTextareaEl(index);
+  function extractTextAt(index, editors) {
+    const textarea = editors[index];
     if (!textarea) return null;
     return readEditorText(textarea);
   }
 
   /**
-   * Read the text of a compose editor: its DraftJS blocks in document order, each the text of its leaves
+   * Read a native textarea's live value, or the DraftJS blocks in document order, each the text of its leaves
    * (selectors.textSpan) joined as they are, a block without leaves as an empty line, and the blocks joined
    * with "\n". Without blocks, its leaves joined as they are.
    */
   function readEditorText(root) {
+    if (root instanceof HTMLTextAreaElement) return root.value.trim();
     // Group spans by their parent block to preserve line breaks correctly.
     // DraftJS splits inline entities (hashtags, mentions, URLs) into separate
     // <span data-text="true"> within the same block — these must be concatenated
@@ -237,17 +255,17 @@
    * Walks up from the textarea to find nearby <img> elements,
    * filtering out avatars and icons by size.
    */
-  function extractImagesAt(index) {
-    const textarea = getTextareaEl(index);
+  function extractImagesAt(index, root, editors) {
+    const textarea = editors[index];
     if (!textarea) return [];
 
-    const container = findComposeContainer(textarea);
-    const imgs = container.querySelectorAll("img");
+    const container = findComposeContainer(textarea, root, editors);
+    const imgs = [...container.querySelectorAll("img")].filter((img) => composeRoot(img) === root);
     const results = [];
 
     for (const img of imgs) {
       if (img.naturalWidth < MIN_IMAGE_PX || img.naturalHeight < MIN_IMAGE_PX) continue;
-      if (img.closest('[data-testid*="avatar" i]')) continue;
+      if (img.closest('[data-testid*="avatar" i], .x-avatar')) continue;
 
       const captured = captureImageToBase64(img);
       if (captured) {
@@ -265,21 +283,22 @@
    * Extract the URL of a quoted tweet from the compose area.
    * Returns the quoted post URL or null.
    */
-  function extractQuoteUrl() {
+  function extractQuoteUrl(root, editors) {
     // Try the configurable selector first
-    const link = document.querySelector(selectors.quoteTweetLink);
+    const link = [...root.querySelectorAll(selectors.quoteTweetLink)].find((el) => composeRoot(el) === root);
     if (link) {
       const match = link.href.match(STATUS_URL_RE);
       if (match) return match[0];
     }
 
     // Fallback: look for any status link near the compose area
-    const textarea = getTextareaEl(0);
+    const textarea = editors[0];
     if (!textarea) return null;
 
-    const container = findComposeContainer(textarea);
+    const container = findComposeContainer(textarea, root, editors);
     const links = container.querySelectorAll('a[href*="/status/"]');
     for (const a of links) {
+      if (composeRoot(a) !== root) continue;
       const m = a.href.match(STATUS_URL_RE);
       if (m) return m[0];
     }
@@ -296,12 +315,14 @@
    * - Inline: an inline composer on a /status/ page is an inline reply
    *   (the home/profile inline composer is not on a /status/ page).
    */
-  function isReplyContext() {
-    const textarea = getTextareaEl(0);
-    const dialog = textarea ? textarea.closest('[role="dialog"]') : null;
+  function isReplyContext(root, button) {
+    const dialog = button.closest('[role="dialog"]');
     if (dialog) {
-      if (dialog.querySelector(selectors.quoteTweetLink)) return false;
-      return !!dialog.querySelector(REPLY_TWEET_SELECTOR);
+      // Dialog-level context may sit above the form; ignore context inside other forms.
+      const belongsToCompose = (el) => composeRoot(el) === root ||
+        (!el.closest("form") && el.closest('[role="dialog"]') === dialog);
+      if ([...dialog.querySelectorAll(selectors.quoteTweetLink)].some(belongsToCompose)) return false;
+      return [...dialog.querySelectorAll(REPLY_TWEET_SELECTOR)].some(belongsToCompose);
     }
     return STATUS_PAGE_RE.test(location.pathname);
   }
@@ -312,14 +333,14 @@
    * Extract the full compose thread: all textareas (thread posts) + their images.
    * Synchronous — must complete before X clears the compose area.
    */
-  function extractComposeThread() {
+  function extractComposeThread(root, editors) {
     const posts = [];
     let index = 0;
 
     while (true) {
-      const text = extractTextAt(index);
+      const text = extractTextAt(index, editors);
       if (text === null) break;
-      const images = extractImagesAt(index);
+      const images = extractImagesAt(index, root, editors);
       posts.push({ text, images });
       index++;
     }
@@ -328,12 +349,14 @@
     // read with readEditorText, as a textarea is; an element outside any editor is read itself, or else is its
     // text. The editors are joined with "\n"
     if (posts.length === 0) {
-      const editors = [];
-      for (const el of document.querySelectorAll(selectors.fallbackEditor)) {
-        const editor = el.closest(DRAFT_EDITOR_SELECTOR) || el;
-        if (!editors.includes(editor)) editors.push(editor);
+      const fallbackEditors = [];
+      for (const el of root.querySelectorAll(selectors.fallbackEditor)) {
+        if (composeRoot(el) !== root) continue;
+        const enclosing = el.closest(DRAFT_EDITOR_SELECTOR);
+        const editor = enclosing && root.contains(enclosing) ? enclosing : el;
+        if (!fallbackEditors.includes(editor)) fallbackEditors.push(editor);
       }
-      const text = editors
+      const text = fallbackEditors
         .map((editor) => readEditorText(editor) || (editor.matches(DRAFT_EDITOR_SELECTOR) ? "" : editor.textContent.trim()))
         .filter(Boolean)
         .join("\n");
@@ -348,7 +371,7 @@
 
     // The quoted tweet URL goes with the first post if enabled; background.js adds it after the text
     if (includeQuoteUrl && filtered.length > 0) {
-      const quoteUrl = extractQuoteUrl();
+      const quoteUrl = extractQuoteUrl(root, editors);
       if (quoteUrl) filtered[0].quoteUrl = quoteUrl;
     }
 
@@ -409,7 +432,8 @@
     if (!enabled || !configured) return;
 
     const target = event.target.closest(selectors.postButton);
-    if (!target) return;
+    if (!target || target.matches(':disabled, [aria-disabled="true"]')) return;
+    const root = composeRoot(target);
 
     // Guard: extension context may be invalidated after extension reload
     if (!chrome.runtime?.id) {
@@ -418,9 +442,9 @@
     }
 
     // Skip replies to existing posts unless the user opted in
-    if (!postReplies && isReplyContext()) return;
+    if (!postReplies && isReplyContext(root, target)) return;
 
-    const thread = extractComposeThread();
+    const thread = extractComposeThread(root, composeEditors(root));
     if (thread.length === 0) {
       showToast(translate(i18n, "noText"), true);
       return;
@@ -454,6 +478,7 @@
   // ─── Badge Injection ────────────────────────────────────
 
   function injectBadge(button) {
+    if (!button.classList.contains("xtobsky-post-button")) button.classList.add("xtobsky-post-button");
     if (button.querySelector(".xtobsky-badge")) return;
 
     const badge = document.createElement("span");
@@ -461,12 +486,12 @@
     badge.appendChild(createIcon("butterfly"));
     badge.title = translate(i18n, "badgeTitle");
 
-    button.style.position = "relative";
     button.appendChild(badge);
   }
 
   function removeBadges() {
     document.querySelectorAll(".xtobsky-badge").forEach((badge) => badge.remove());
+    document.querySelectorAll(".xtobsky-post-button").forEach((button) => button.classList.remove("xtobsky-post-button"));
   }
 
   /**
@@ -478,7 +503,14 @@
       removeBadges();
       return;
     }
-    document.querySelectorAll(selectors.postButton).forEach(injectBadge);
+    const buttons = new Set(document.querySelectorAll(selectors.postButton));
+    document.querySelectorAll(".xtobsky-badge").forEach((badge) => {
+      if (!buttons.has(badge.parentElement)) badge.remove();
+    });
+    document.querySelectorAll(".xtobsky-post-button").forEach((button) => {
+      if (!buttons.has(button)) button.classList.remove("xtobsky-post-button");
+    });
+    buttons.forEach(injectBadge);
     const ground = getComputedStyle(document.body).backgroundColor;
     document.querySelectorAll(".xtobsky-badge").forEach((badge) => {
       if (badge.style.getPropertyValue("--xtobsky-ground") !== ground) {
@@ -500,5 +532,10 @@
     });
   });
 
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class", "id", "data-testid", "data-slot", "aria-multiline", "aria-autocomplete"],
+  });
 })();

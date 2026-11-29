@@ -166,10 +166,10 @@ Promise.all([
     if (data.bskyAppPassword) passwordInput.value = data.bskyAppPassword;
 
     // Populate selector fields
-    const custom = data.customSelectors || {};
+    const resolved = resolveSelectors(data.customSelectors);
     for (const key of SELECTOR_KEYS) {
       const el = document.getElementById(`sel-${key}`);
-      if (el) el.value = custom[key] || DEFAULT_SELECTORS[key];
+      if (el) el.value = resolved[key];
     }
   }),
   renderToggles(),
@@ -239,7 +239,7 @@ saveSelectorsBtn.addEventListener("click", () => {
   const customSelectors = {};
   for (const key of SELECTOR_KEYS) {
     const el = document.getElementById(`sel-${key}`);
-    if (el) customSelectors[key] = el.value.trim();
+    if (el && el.value.trim() !== DEFAULT_SELECTORS[key]) customSelectors[key] = el.value.trim();
   }
   writeSettings({ customSelectors }).then(
     () => showMessage(selectorMessageEl, t("msgSelectorsSaved")),

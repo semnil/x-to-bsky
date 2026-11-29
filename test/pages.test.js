@@ -75,6 +75,33 @@ describe("options.html", () => {
     return byId;
   }
 
+  it("uses current defaults for selectors saved by the legacy options page", async () => {
+    const storage = createStorage();
+    storage.areas.sync.customSelectors = {
+      postButton: '[data-testid="tweetButton"], [data-testid="tweetButtonInline"]',
+      tweetTextarea: '[data-testid="tweetTextarea_${n}"]',
+      textSpan: '[data-text="true"]',
+      fallbackEditor: '.DraftEditor-root [data-text="true"]',
+      quoteTweetLink: '.custom-quote',
+    };
+    const byId = await load(storage);
+    expect(byId("sel-postButton").value).toContain('button[data-slot="xds-button"].bg-btn-primary');
+    expect(byId("sel-quoteTweetLink").value).toBe('.custom-quote');
+    byId("saveSelectors").dispatch("click");
+    await writesDone();
+    expect(storage.areas.sync.customSelectors).toEqual({quoteTweetLink:'.custom-quote'});
+  });
+
+  it("preserves an explicit custom post selector when displaying and saving it", async () => {
+    const storage = createStorage();
+    storage.areas.sync.customSelectors = {postButton:'#my-post'};
+    const byId = await load(storage);
+    expect(byId("sel-postButton").value).toBe('#my-post');
+    byId("saveSelectors").dispatch("click");
+    await writesDone();
+    expect(storage.areas.sync.customSelectors).toEqual({postButton:'#my-post'});
+  });
+
   it("saves the handle and the App Password to local", async () => {
     const storage = createStorage();
     storage.areas.local.bskyHandle = "alice.test";
