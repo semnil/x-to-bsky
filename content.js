@@ -331,8 +331,12 @@
    * Returns the quoted post URL or null.
    */
   function extractQuoteUrl(root, editors) {
+    // The URL goes with the first post: in a thread of the new X web client, look in that post's own form only
+    const first = editors[0]?.closest("form");
+    const scope = first && first !== root && root.contains(first) && first.matches(NATIVE_COMPOSE_SELECTOR) ? first : root;
+
     // Try the configurable selector first
-    const link = [...root.querySelectorAll(selectors.quoteTweetLink)].find((el) => composeRoot(el) === root);
+    const link = [...scope.querySelectorAll(selectors.quoteTweetLink)].find((el) => composeRoot(el) === root);
     if (link) {
       const match = link.href.match(STATUS_URL_RE);
       if (match) return match[0];
@@ -341,7 +345,7 @@
     // The earlier X web client shows the quoted post's card in its quote dialog without a link, and keeps the post in
     // the history entry. The entry is taken only for a compose in a dialog that shows that card
     if (root !== document && root.closest('[role="dialog"]') &&
-        [...root.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
+        [...scope.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
       const quoted = quotedStatusUrl();
       if (quoted) return quoted;
     }

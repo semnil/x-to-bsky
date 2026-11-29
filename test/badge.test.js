@@ -872,6 +872,19 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     }
   }, 30000);
 
+  it("takes the quoted post of a thread from the first post's own form only", async () => {
+    const quote = (id) => '<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/' + id + '">quoted</a></div>';
+    const thread = async (outside, first, second) => {
+      const forms = NATIVE_FORM_WITHOUT_POST.replace('</form>', first + '</form>') + NATIVE_FORM.replace('</form>', second + '</form>');
+      await openCompose('/compose/post', '<div role="dialog">' + outside + '<div>' + forms + '</div></div>', {includeQuoteUrl: true}, false);
+      return (await nativeThread(['First', 'Second']))[0][0].quoteUrl;
+    };
+    expect(await thread('', quote(1), '')).toBe('https://x.com/someone/status/1');
+    expect(await thread(quote(2), '', '')).toBeUndefined();
+    expect(await thread(quote(2), quote(1), '')).toBe('https://x.com/someone/status/1');
+    expect(await thread('', '', quote(3))).toBeUndefined();
+  }, 30000);
+
   // The edit dialog of the new X web client (read from its scripts on 2026-11-29): /compose/post with edit_tweet_id,
   // taken as an edit whatever its value, with the same editor, form and button as a new post ("Update")
   it.each([
