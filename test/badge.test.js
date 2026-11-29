@@ -809,6 +809,51 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(messages.map(m => m.thread.map(p => p.text))).toEqual(sends ? [['Reply']] : []);
   }, 30000);
 
+  // The thread composer of the new X web client (read from its scripts on 2026-11-29): each post is a native compose
+  // form of its own in the compose dialog, and only the focused post's form holds the post button ("Post all")
+  const NATIVE_FORM_WITHOUT_POST = NATIVE_FORM.replace('bg-btn-primary', 'bg-btn-secondary');
+  const svgImage = (alt) => '<img alt="' + alt + '" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/></svg>') + '">';
+  const withImage = (form, alt) => form.replace('</form>', svgImage(alt) + '</form>');
+
+  /** Fill the native forms' textareas with `texts`, click the enabled post button and return the recorded threads. */
+  async function nativeThread(texts) {
+    return evaluate(`(async () => {
+      await Promise.all([...document.images].map(img => img.decode()));
+      const texts = ${JSON.stringify(texts)};
+      document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = texts[i]; });
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      await __settle();
+      for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
+      return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => ({text: p.text, images: p.images.map(img => img.alt)})));
+    })()`);
+  }
+
+  it.each([
+    {focused: 'last', forms: [NATIVE_FORM_WITHOUT_POST, NATIVE_FORM_WITHOUT_POST, NATIVE_FORM]},
+    {focused: 'first', forms: [NATIVE_FORM, NATIVE_FORM_WITHOUT_POST, NATIVE_FORM_WITHOUT_POST]},
+    {focused: 'middle', forms: [NATIVE_FORM_WITHOUT_POST, NATIVE_FORM, NATIVE_FORM_WITHOUT_POST]},
+  ])("sends every post of the new client's thread, whichever post holds the button ($focused)", async ({forms}) => {
+    await openCompose('/compose/post', '<div role="dialog"><div>' + forms.join('') + '</div></div>', {}, false);
+    expect(await nativeThread(['First', 'Second', 'Third'])).toEqual([[
+      {text: 'First', images: []}, {text: 'Second', images: []}, {text: 'Third', images: []},
+    ]]);
+  }, 30000);
+
+  it("keeps each thread post's images in its own form, and takes none from the dialog outside the forms", async () => {
+    const forms = withImage(NATIVE_FORM_WITHOUT_POST, 'first image') + withImage(NATIVE_FORM, 'second image');
+    await openCompose('/compose/post', '<div role="dialog">' + svgImage('outside image') + '<div>' + forms + '</div></div>', {}, false);
+    expect(await nativeThread(['First', 'Second'])).toEqual([[
+      {text: 'First', images: ['first image']}, {text: 'Second', images: ['second image']},
+    ]]);
+  }, 30000);
+
+  it("keeps native forms outside a dialog apart", async () => {
+    await openCompose('/home', NATIVE_FORM_WITHOUT_POST + NATIVE_FORM, {}, false);
+    expect(await nativeThread(['Other', 'Clicked'])).toEqual([[{text: 'Clicked', images: []}]]);
+  }, 30000);
+
   // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">

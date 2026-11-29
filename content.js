@@ -119,15 +119,31 @@
 
   // ─── DOM Helpers ─────────────────────────────────────────
 
-  /** Return the nearest independently composed form or dialog, or the inline page. */
+  /**
+   * Return the nearest independently composed form or dialog, or the inline page. The new X web client draws each post
+   * of a thread in a native compose form of its own, all in the compose dialog, with the post button in the focused
+   * post's form only; such a form in a dialog belongs to that dialog, which is then the thread's compose.
+   */
   function composeRoot(el) {
-    return el.closest('form, [role="dialog"]') || document;
+    const owner = el.closest('form, [role="dialog"]');
+    if (owner?.matches(NATIVE_COMPOSE_SELECTOR)) {
+      const dialog = owner.parentElement?.closest('[role="dialog"]');
+      if (dialog) return dialog;
+    }
+    return owner || document;
+  }
+
+  /** Whether `root` is a native compose form, or a dialog that holds native compose forms of its own. */
+  function isNativeCompose(root) {
+    if (root === document) return false;
+    return root.matches(NATIVE_COMPOSE_SELECTOR) ||
+      [...root.querySelectorAll(NATIVE_COMPOSE_SELECTOR)].some((form) => composeRoot(form) === root);
   }
 
   /** Find editors once, without duplicates, in document order within the clicked compose. */
   function composeEditors(root) {
     const select = (selector) => [...root.querySelectorAll(selector)].filter((el) => composeRoot(el) === root);
-    if (root !== document && root.matches(NATIVE_COMPOSE_SELECTOR) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
+    if (isNativeCompose(root) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
       return select(NATIVE_EDITOR_SELECTOR);
     }
     if (!selectors.tweetTextarea.includes("${n}")) return select(selectors.tweetTextarea);
@@ -141,10 +157,15 @@
     return [...editors].sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
   }
 
-  /** Find nearby media without crossing another editor or compose boundary. */
+  /**
+   * Find nearby media without crossing another editor or compose boundary. A post of the new X web client's thread
+   * keeps its media in its own form, so the search stays in that form when the thread's dialog is the compose.
+   */
   function findComposeContainer(el, root, editors) {
+    const form = el.closest("form");
+    const boundary = form && form !== root && root.contains(form) && form.matches(NATIVE_COMPOSE_SELECTOR) ? form : root;
     let container = el;
-    for (let depth = 0; container !== root && container.parentElement; depth++) {
+    for (let depth = 0; container !== boundary && container.parentElement; depth++) {
       const parent = container.parentElement;
       if (root === document && (depth >= PARENT_WALK_DEPTH || parent === document.body)) break;
       if (editors.some((editor) => editor !== el && parent.contains(editor))) break;
