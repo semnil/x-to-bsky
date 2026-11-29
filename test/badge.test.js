@@ -854,6 +854,21 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(await nativeThread(['Other', 'Clicked'])).toEqual([[{text: 'Clicked', images: []}]]);
   }, 30000);
 
+  // The edit dialog of the new X web client (read from its scripts on 2026-11-29): /compose/post with edit_tweet_id,
+  // taken as an edit whatever its value, with the same editor, form and button as a new post ("Update")
+  it.each([
+    {address: '/compose/post?edit_tweet_id=1234567890123456789', postReplies: false, sends: false},
+    {address: '/compose/post/?edit_tweet_id=1', postReplies: false, sends: false},
+    {address: '/compose/post?edit_tweet_id=', postReplies: false, sends: false},
+    {address: '/compose/post?edit_tweet_id=1', postReplies: true, sends: false},
+    {address: '/compose/post', postReplies: false, sends: true},
+    {address: '/compose/post?draft_tweet_id=1', postReplies: false, sends: true},
+    {address: '/home?edit_tweet_id=1', postReplies: false, sends: true},
+  ])("sends no edit of an existing post from the new client's edit dialog (%j)", async ({address, postReplies, sends}) => {
+    await openCompose(address, '<div role="dialog">' + NATIVE_FORM + '</div>', {postReplies}, false);
+    expect(await nativeThread(['Edited'])).toEqual(sends ? [[{text: 'Edited', images: []}]] : []);
+  }, 30000);
+
   // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">

@@ -21,6 +21,8 @@
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
   // The largest post id the new X web client's compose page takes as in_reply_to (2^63 - 1)
   const MAX_POST_ID = 9223372036854775807n;
+  // The new X web client's compose page, where it also opens its edit dialog (/compose/post?edit_tweet_id=…)
+  const COMPOSE_PAGE_RE = /^\/compose\/post\/?$/;
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
@@ -373,6 +375,15 @@
   }
 
   /**
+   * Whether the page is the new X web client's edit dialog of an existing post: /compose/post with `edit_tweet_id`
+   * in the address, which that client takes as an edit whatever its value. Like the reply address, it counts for any
+   * compose on the page.
+   */
+  function isEditContext() {
+    return COMPOSE_PAGE_RE.test(location.pathname) && new URLSearchParams(location.search).has("edit_tweet_id");
+  }
+
+  /**
    * Detect whether the active compose is a reply to an existing post.
    * - Address: the new X web client opens its reply composer at /compose/post?in_reply_to=<post id>, and an X
    *   share link takes in_reply_to too (x.com/intent/post?in_reply_to=…). That client renders no [data-testid="tweet"]
@@ -510,6 +521,9 @@
       showToast(translate(i18n, "reloadPage"), true);
       return;
     }
+
+    // Skip edits of existing posts: Bluesky has no edit, and a new post would repeat the one already sent
+    if (isEditContext()) return;
 
     // Skip replies to existing posts unless the user opted in
     if (!postReplies && isReplyContext(root, target)) return;
