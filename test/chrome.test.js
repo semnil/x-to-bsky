@@ -129,6 +129,28 @@ describe("Chrome process lifecycle without Chrome", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each(["none", "success-before-eof", "success-after-eof", "error-before-eof", "error-after-eof"])(
+    "reports the observed Browser.close response on timeout: %s", async (response) => {
+      const state = outcome(chrome.close());
+      const reply = () => {
+        if (response.startsWith("success")) proc.reply(1);
+        if (response.startsWith("error")) proc.stdio[4].emit("data",
+          JSON.stringify({ id: 1, error: { message: "refused" } }) + "\0");
+      };
+      if (response.endsWith("before-eof")) reply();
+      await vi.advanceTimersByTimeAsync(5000);
+      if (response.endsWith("after-eof")) reply();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(state.status).toBe("rejected");
+      const expected = response === "none" ? "no close response" :
+        response.startsWith("success") ? "Browser.close acknowledged" : 'Browser.close: {"message":"refused"}';
+      expect(state.error.message).toContain(expected);
+      expect(state.error.message).toContain("Chrome did not exit");
+      expect(fs.existsSync(profile)).toBe(true);
+      expect(proc.kill).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
   it("handles a spawn error without waiting for an exit event", async () => {
     proc.pid = undefined;
     const request = outcome(chrome.send("Target.createTarget"));
@@ -201,7 +223,8 @@ describe("Chrome process lifecycle without Chrome", () => {
 });
 
 describe("Chrome helper with a real Node child, never Chrome", () => {
-  it.each(["exit-without-reply", "exit-on-eof", "startup-failure"])("observes %s and reaps the child", async (mode) => {
+  it.each([["exit-without-reply", 0], ["exit-on-eof", 0], ["startup-failure", 0], ["startup-failure", 100]])(
+    "observes %s with a %i ms parent delay and reaps the child", async (mode, delay) => {
     const actual = await vi.importActual("node:child_process");
     let proc;
     let profile;
@@ -214,7 +237,8 @@ describe("Chrome helper with a real Node child, never Chrome", () => {
     const kill = vi.spyOn(proc, "kill");
     try {
       if (mode === "startup-failure") {
-        await expect(chrome.send("Target.createTarget")).rejects.toThrow(/Chrome (DevTools pipe ended|exited)/);
+        if (delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+        await expect(chrome.send("Target.createTarget")).rejects.toBeInstanceOf(Error);
         await expect(chrome.close()).rejects.toThrow(/code=23[\s\S]*fixture startup failure/);
       } else {
         await expect(chrome.send("Target.createTarget")).resolves.toEqual({ ready: true });

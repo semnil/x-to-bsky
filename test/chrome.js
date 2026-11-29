@@ -101,12 +101,15 @@ export function launchChrome(chromePath) {
   };
   /** Request graceful shutdown; pipe EOF is the fallback, never a termination signal. */
   const shutdown = async () => {
-    if (!terminal) void send("Browser.close").catch((error) => { transportError ||= error; });
+    let closeResponse = "no close response";
+    if (!terminal) void send("Browser.close").then(
+      () => { closeResponse = "Browser.close acknowledged"; },
+      (error) => { closeResponse = error.message; });
     if (!(await waitForExit())) {
       proc.stdio[3].end();
       if (!(await waitForExit())) {
         const error = new Error(`Chrome did not exit after Browser.close and pipe EOF; no signal sent; ` +
-          `pid=${proc.pid}; profile retained at ${profile}; ${transportError?.message || "no close response"}; ${stderr}`);
+          `pid=${proc.pid}; profile retained at ${profile}; ${closeResponse}; ${stderr}`);
         rejectPending(error);
         // Leave the process and profile available for inspection without keeping the test runner alive.
         proc.unref();
