@@ -141,7 +141,6 @@
       const parent = container.parentElement;
       if (root === document && (depth >= PARENT_WALK_DEPTH || parent === document.body)) break;
       if (editors.some((editor) => editor !== el && parent.contains(editor))) break;
-      if ([...parent.querySelectorAll('form, [role="dialog"]')].some((other) => other !== root && !other.contains(el))) break;
       container = parent;
     }
     return container;

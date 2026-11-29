@@ -713,6 +713,22 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     expect(thread[0].quoteUrl).toBe(index ? 'https://x.com/other/status/1' : undefined);
   }, 30000);
 
+  it.each(['form', 'section', 'div role="dialog"'])("keeps own attachments beside a nested dialog (%s)", async (owner) => {
+    const image = (alt) => '<img alt="' + alt + '" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>') + '">';
+    const picker = '<div role="dialog">' + image('Other') + '<a href="https://x.com/other/status/2">Other quote</a></div>';
+    const markup = '<' + owner + '><div><textarea data-testid="tweetTextarea_0">Own</textarea></div>' + picker + image('Own') + '<a href="https://x.com/own/status/1">Own quote</a><button type="button" data-testid="tweetButton">Post</button></' + owner.split(' ')[0] + '>';
+    await openCompose('/home', markup, {includeQuoteUrl:true}, false);
+    const thread = await evaluate(`(async () => {
+      await Promise.all([...document.images].map(img => img.decode()));
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.find(m => m.type === 'POST_TO_BSKY')?.thread;
+    })()`);
+    expect(thread?.length).toBe(1);
+    expect(thread[0]).toMatchObject({text:'Own',quoteUrl:'https://x.com/own/status/1'});
+    expect(thread[0].images.map(img => img.alt)).toEqual(['Own']);
+  }, 30000);
+
   it.each([0, 1])("isolates legacy dialog replies from the inline draft (button=%s)", async (index) => {
     const row = (text) => '<textarea data-testid="tweetTextarea_0">' + text + '</textarea><button data-testid="tweetButton" type="button">Post</button>';
     await openCompose('/home', row('Inline') + '<div role="dialog"><div data-testid="tweet">Source</div>' + row('Reply') + '</div>', {}, false);
