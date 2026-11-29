@@ -809,6 +809,177 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(messages.map(m => m.thread.map(p => p.text))).toEqual(sends ? [['Reply']] : []);
   }, 30000);
 
+  // The thread composer of the new X web client (read from its scripts on 2026-11-29): each post is a native compose
+  // form of its own in the compose dialog, and only the focused post's form holds the toolbar, with its media picker
+  // and the post button ("Post all"); the other posts' forms hold the post body only
+  const NATIVE_THREAD_POST = NATIVE_FORM.slice(0, NATIVE_FORM.indexOf('<div class="after:x-scroll-fade-end')) + '</form>';
+  const svgImage = (alt) => '<img alt="' + alt + '" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/></svg>') + '">';
+  const withImage = (form, alt) => form.replace('</form>', svgImage(alt) + '</form>');
+
+  /**
+   * Fill the native forms' textareas with `texts`, click the enabled post button at `button` (0: the first), and return
+   * the recorded threads, each post as its text, its images' alt and, when it has one, its quoted post's URL.
+   */
+  async function nativeThread(texts, button = 0) {
+    return evaluate(`(async () => {
+      await Promise.all([...document.images].map(img => img.decode()));
+      const texts = ${JSON.stringify(texts)};
+      document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = texts[i]; });
+      const button = document.querySelectorAll(${JSON.stringify(NATIVE_POST)})[${button}];
+      button.disabled = false;
+      button.click();
+      await __settle();
+      for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
+      return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => ({text: p.text, images: p.images.map(img => img.alt), ...(p.quoteUrl ? {quoteUrl: p.quoteUrl} : {})})));
+    })()`);
+  }
+
+  it.each([
+    {focused: 'last', forms: [NATIVE_THREAD_POST, NATIVE_THREAD_POST, NATIVE_FORM]},
+    {focused: 'first', forms: [NATIVE_FORM, NATIVE_THREAD_POST, NATIVE_THREAD_POST]},
+    {focused: 'middle', forms: [NATIVE_THREAD_POST, NATIVE_FORM, NATIVE_THREAD_POST]},
+  ])("sends every post of the new client's thread, whichever post holds the button ($focused)", async ({forms}) => {
+    await openCompose('/compose/post', '<div role="dialog"><div>' + forms.join('') + '</div></div>', {}, false);
+    expect(await nativeThread(['First', 'Second', 'Third'])).toEqual([[
+      {text: 'First', images: []}, {text: 'Second', images: []}, {text: 'Third', images: []},
+    ]]);
+  }, 30000);
+
+  it("keeps each thread post's images in its own form, and takes none from the dialog outside the forms", async () => {
+    const forms = withImage(NATIVE_THREAD_POST, 'first image') + withImage(NATIVE_FORM, 'second image');
+    await openCompose('/compose/post', '<div role="dialog">' + svgImage('outside image') + '<div>' + forms + '</div></div>', {}, false);
+    expect(await nativeThread(['First', 'Second'])).toEqual([[
+      {text: 'First', images: ['first image']}, {text: 'Second', images: ['second image']},
+    ]]);
+  }, 30000);
+
+  it("keeps native forms outside a dialog apart", async () => {
+    await openCompose('/home', NATIVE_THREAD_POST + NATIVE_FORM, {}, false);
+    expect(await nativeThread(['Other', 'Clicked'])).toEqual([[{text: 'Clicked', images: []}]]);
+  }, 30000);
+
+  it.each([0, 1])("keeps native forms that each hold a post button apart in one dialog (button=%s)", async (button) => {
+    await openCompose('/compose/post', '<div role="dialog"><div>' + NATIVE_FORM + NATIVE_FORM + '</div></div>', {}, false);
+    expect(await nativeThread(['A', 'B'], button)).toEqual([[{text: button ? 'B' : 'A', images: []}]]);
+  }, 30000);
+
+  it("keeps native drafts apart when a custom post selector takes enabled buttons only and the other button is disabled", async () => {
+    const scheduled = '<button data-slot="xds-button" type="button"><svg data-icon="icon-calendar-schedule"></svg><span>Will send on …</span></button>';
+    for (const postButton of [NATIVE_POST + ':enabled', NATIVE_POST + ':not([disabled])']) {
+      for (const button of [0, 1]) {
+        await openCompose('/compose/post', '<div role="dialog"><div>' + NATIVE_FORM + NATIVE_FORM + '</div></div>', {customSelectors: {postButton}}, false);
+        expect(await nativeThread(['A', 'B'], button)).toEqual([[{text: button ? 'B' : 'A', images: []}]]);
+      }
+      // The other draft's scheduled time does not stop the clicked one
+      const other = NATIVE_FORM.replace('</form>', scheduled + '</form>');
+      await openCompose('/compose/post', '<div role="dialog"><div>' + other + NATIVE_FORM + '</div></div>', {customSelectors: {postButton}}, false);
+      expect(await nativeThread(['A', 'B'], 1)).toEqual([[{text: 'B', images: []}]]);
+    }
+  }, 30000);
+
+  it("tells a thread by its one toolbar, whatever the post button selectors are", async () => {
+    // Drafts that each hold a toolbar stay apart, with a custom class and an enabled-only custom selector too
+    const custom = NATIVE_FORM.replace('bg-btn-primary', 'custom-post');
+    for (const postButton of ['button.custom-post:enabled', 'button.custom-post:not([disabled])']) {
+      for (const button of [0, 1]) {
+        await openCompose('/compose/post', '<div role="dialog"><div>' + custom + custom + '</div></div>', {customSelectors: {postButton}}, false);
+        expect(await evaluate(`(async () => {
+          document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = 'AB'[i]; });
+          const button = document.querySelectorAll('button.custom-post')[${button}];
+          button.disabled = false;
+          button.click();
+          await __settle();
+          for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
+          return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => p.text));
+        })()`)).toEqual([[button ? 'B' : 'A']]);
+      }
+    }
+    // A thread whose post button only a custom selector finds is still one thread
+    await openCompose('/compose/post', '<div role="dialog"><div>' + NATIVE_THREAD_POST + custom + '</div></div>', {customSelectors: {postButton: 'button.custom-post'}}, false);
+    expect(await evaluate(`(async () => {
+      document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = ['First', 'Second'][i]; });
+      const button = document.querySelector('button.custom-post');
+      button.disabled = false;
+      button.click();
+      await __settle();
+      for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
+      return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => p.text));
+    })()`)).toEqual([['First', 'Second']]);
+  }, 30000);
+
+  it("reads a reply source or a scheduled time only in the clicked form when native forms each hold a post button", async () => {
+    const source = '<div data-testid="tweet">Reply source</div>';
+    const scheduled = '<button data-slot="xds-button" type="button"><svg data-icon="icon-calendar-schedule"></svg><span>Will send on …</span></button>';
+    for (const marker of [source, scheduled]) {
+      const other = NATIVE_FORM.replace('</form>', marker + '</form>');
+      await openCompose('/compose/post', '<div role="dialog"><div>' + other + NATIVE_FORM + '</div></div>', {}, false);
+      expect(await nativeThread(['Other', 'Clicked'], 1)).toEqual([[{text: 'Clicked', images: []}]]);
+    }
+  }, 30000);
+
+  it("takes the quoted post of a thread from the first post's own form only", async () => {
+    const quote = (id) => '<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/' + id + '">quoted</a></div>';
+    const thread = async (outside, first, second) => {
+      const forms = NATIVE_THREAD_POST.replace('</form>', first + '</form>') + NATIVE_FORM.replace('</form>', second + '</form>');
+      await openCompose('/compose/post', '<div role="dialog">' + outside + '<div>' + forms + '</div></div>', {includeQuoteUrl: true}, false);
+      return (await nativeThread(['First', 'Second']))[0][0].quoteUrl;
+    };
+    expect(await thread('', quote(1), '')).toBe('https://x.com/someone/status/1');
+    expect(await thread(quote(2), '', '')).toBeUndefined();
+    expect(await thread(quote(2), quote(1), '')).toBe('https://x.com/someone/status/1');
+    expect(await thread('', '', quote(3))).toBeUndefined();
+  }, 30000);
+
+  // The edit dialog of the new X web client (read from its scripts on 2026-11-29): /compose/post with edit_tweet_id,
+  // taken as an edit whatever its value, with the same editor, form and button as a new post ("Update")
+  it.each([
+    {address: '/compose/post?edit_tweet_id=1234567890123456789', postReplies: false, sends: false},
+    {address: '/compose/post/?edit_tweet_id=1', postReplies: false, sends: false},
+    {address: '/compose/post?edit_tweet_id=', postReplies: false, sends: false},
+    {address: '/compose/post?edit_tweet_id=1', postReplies: true, sends: false},
+    {address: '/compose/post', postReplies: false, sends: true},
+    {address: '/compose/post?draft_tweet_id=1', postReplies: false, sends: true},
+    {address: '/home?edit_tweet_id=1', postReplies: false, sends: true},
+  ])("sends no edit of an existing post from the new client's edit dialog (%j)", async ({address, postReplies, sends}) => {
+    await openCompose(address, '<div role="dialog">' + NATIVE_FORM + '</div>', {postReplies}, false);
+    expect(await nativeThread(['Edited'])).toEqual(sends ? [[{text: 'Edited', images: []}]] : []);
+  }, 30000);
+
+  // A scheduled post in the new X web client (read from its scripts on 2026-11-29): the compose shows a scheduled-time
+  // button without an aria-label that holds the schedule icon, while the toolbar's schedule button holds the same icon
+  // with an aria-label; /compose/post?scheduled_tweet_id=… reopens a scheduled post
+  const SCHEDULE_ICON = '<svg data-icon="icon-calendar-schedule" aria-hidden="true"></svg>';
+  const SCHEDULED_TIME = '<button data-slot="xds-button" type="button">' + SCHEDULE_ICON + '<span>Will send on Sun, Nov 30, 2026 at 9:00 AM</span></button>';
+  const SCHEDULE_TOOLBAR = '<button data-slot="xds-button" aria-label="Schedule post" type="button">' + SCHEDULE_ICON + '</button>';
+  const withScheduledTime = (form) => form.replace('<textarea', SCHEDULED_TIME + '<textarea');
+  const withScheduleToolbar = (form) => form.replace('</form>', SCHEDULE_TOOLBAR + '</form>');
+
+  it.each([
+    {name: 'scheduled time in the form', address: '/compose/post', compose: '<div role="dialog">' + withScheduleToolbar(withScheduledTime(NATIVE_FORM)) + '</div>', sends: false},
+    {name: 'scheduled time in the thread\'s first post', address: '/compose/post', compose: '<div role="dialog"><div>' + withScheduledTime(NATIVE_THREAD_POST) + NATIVE_FORM + '</div></div>', sends: false},
+    {name: 'scheduled time in the home compose', address: '/home', compose: withScheduledTime(NATIVE_FORM), sends: false},
+    {name: 'reopened scheduled post', address: '/compose/post?scheduled_tweet_id=1234567890123456789', compose: '<div role="dialog">' + NATIVE_FORM + '</div>', sends: false},
+    {name: 'reopened scheduled post without a value', address: '/compose/post?scheduled_tweet_id=', compose: '<div role="dialog">' + NATIVE_FORM + '</div>', sends: false},
+    {name: 'toolbar schedule button only', address: '/compose/post', compose: '<div role="dialog">' + withScheduleToolbar(NATIVE_FORM) + '</div>', sends: true},
+    {name: 'scheduled time in another compose', address: '/home', compose: withScheduledTime(NATIVE_THREAD_POST) + NATIVE_FORM, sends: true},
+    {name: 'scheduled_tweet_id on another page', address: '/home?scheduled_tweet_id=1', compose: NATIVE_FORM, sends: true},
+  ])("sends no scheduled post of the new client ($name)", async ({address, compose, sends}) => {
+    await openCompose(address, compose, {}, false);
+    const texts = [...compose.matchAll(/<textarea/g)].map((_, i) => 'Post ' + i);
+    const sent = await nativeThread(texts);
+    expect(sent.length).toBe(sends ? 1 : 0);
+  }, 30000);
+
+  // A scheduled post in the earlier X web client (measured 2026-11-29): the inline compose keeps its post button
+  // (tweetButtonInline, labelled "Schedule") and shows button[data-testid="scheduledTweetIndicator"] by the editor
+  it("sends no scheduled post of the earlier client", async () => {
+    const indicator = '<button data-testid="scheduledTweetIndicator" type="button">Will send on Sun, Nov 29, 2026 at 6:19 PM</button>';
+    expect(await sent("/home", indicator + TEXTAREA)).toBeNull();
+    expect((await sent("/home", TEXTAREA))?.thread.map((p) => p.text)).toEqual(["Title https://youtu.be/abc via @YouTube"]);
+    // An indicator in another compose (a dialog) does not count for the inline compose
+    expect((await sent("/home", '<div role="dialog">' + indicator + '</div>' + TEXTAREA))?.thread.length).toBe(1);
+  }, 30000);
+
   // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">

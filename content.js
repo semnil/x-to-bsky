@@ -21,6 +21,16 @@
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
   // The largest post id the new X web client's compose page takes as in_reply_to (2^63 - 1)
   const MAX_POST_ID = 9223372036854775807n;
+  // The new X web client's compose page, where it also opens its edit dialog (/compose/post?edit_tweet_id=…) and a
+  // scheduled post (/compose/post?scheduled_tweet_id=…)
+  const COMPOSE_PAGE_RE = /^\/compose\/post\/?$/;
+  // The icon of the new X web client's scheduled-time button in a compose, also held by its toolbar's schedule button
+  const SCHEDULE_ICON_SELECTOR = '[data-icon="icon-calendar-schedule"]';
+  // The earlier X web client's scheduled-time button in a compose ("Will send on …"; measured 2026-11-29)
+  const SCHEDULED_INDICATOR_SELECTOR = '[data-testid="scheduledTweetIndicator"]';
+  // The media picker of the new X web client's compose toolbar ("Add media"), rendered even when the toolbar folds the
+  // button into its menu; a poll choice's image input has no `multiple`
+  const MEDIA_PICKER_SELECTOR = 'input[type="file"][multiple]';
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
@@ -119,15 +129,43 @@
 
   // ─── DOM Helpers ─────────────────────────────────────────
 
-  /** Return the nearest independently composed form or dialog, or the inline page. */
+  /**
+   * Return the nearest independently composed form or dialog, or the inline page. The new X web client draws each post
+   * of a thread in a native compose form of its own, all in the compose dialog, with the post button ("Post all") in
+   * the focused post's form only. A native compose form in a thread dialog (isThreadDialog) belongs to that dialog,
+   * which is then the thread's compose; native compose forms that each hold a toolbar stay apart.
+   */
   function composeRoot(el) {
-    return el.closest('form, [role="dialog"]') || document;
+    const owner = el.closest('form, [role="dialog"]');
+    if (owner?.matches(NATIVE_COMPOSE_SELECTOR)) {
+      const dialog = owner.parentElement?.closest('[role="dialog"]');
+      if (dialog && isThreadDialog(dialog)) return dialog;
+    }
+    return owner || document;
+  }
+
+  /**
+   * Whether `dialog` holds a thread of the new X web client: two or more native compose forms whose nearest dialog it
+   * is, and one compose toolbar among them. That client renders the toolbar, with its post button, only in the focused
+   * post's form of a thread, and drafts sent apart each have one; the toolbar is told by its media picker
+   * (MEDIA_PICKER_SELECTOR), not by the post button selectors, so their custom values do not decide it.
+   */
+  function isThreadDialog(dialog) {
+    const forms = [...dialog.querySelectorAll(NATIVE_COMPOSE_SELECTOR)]
+      .filter((form) => form.parentElement?.closest('[role="dialog"]') === dialog);
+    return forms.length >= 2 && forms.filter((form) => form.querySelector(MEDIA_PICKER_SELECTOR)).length === 1;
+  }
+
+  /** Whether `root` is a native compose form, or a dialog that holds a thread of the new X web client. */
+  function isNativeCompose(root) {
+    if (root === document) return false;
+    return root.matches(NATIVE_COMPOSE_SELECTOR) || (root.matches('[role="dialog"]') && isThreadDialog(root));
   }
 
   /** Find editors once, without duplicates, in document order within the clicked compose. */
   function composeEditors(root) {
     const select = (selector) => [...root.querySelectorAll(selector)].filter((el) => composeRoot(el) === root);
-    if (root !== document && root.matches(NATIVE_COMPOSE_SELECTOR) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
+    if (isNativeCompose(root) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
       return select(NATIVE_EDITOR_SELECTOR);
     }
     if (!selectors.tweetTextarea.includes("${n}")) return select(selectors.tweetTextarea);
@@ -141,10 +179,15 @@
     return [...editors].sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
   }
 
-  /** Find nearby media without crossing another editor or compose boundary. */
+  /**
+   * Find nearby media without crossing another editor or compose boundary. A post of the new X web client's thread
+   * keeps its media in its own form, so the search stays in that form when the thread's dialog is the compose.
+   */
   function findComposeContainer(el, root, editors) {
+    const form = el.closest("form");
+    const boundary = form && form !== root && root.contains(form) && form.matches(NATIVE_COMPOSE_SELECTOR) ? form : root;
     let container = el;
-    for (let depth = 0; container !== root && container.parentElement; depth++) {
+    for (let depth = 0; container !== boundary && container.parentElement; depth++) {
       const parent = container.parentElement;
       if (root === document && (depth >= PARENT_WALK_DEPTH || parent === document.body)) break;
       if (editors.some((editor) => editor !== el && parent.contains(editor))) break;
@@ -291,8 +334,12 @@
    * Returns the quoted post URL or null.
    */
   function extractQuoteUrl(root, editors) {
+    // The URL goes with the first post: in a thread of the new X web client, look in that post's own form only
+    const first = editors[0]?.closest("form");
+    const scope = first && first !== root && root.contains(first) && first.matches(NATIVE_COMPOSE_SELECTOR) ? first : root;
+
     // Try the configurable selector first
-    const link = [...root.querySelectorAll(selectors.quoteTweetLink)].find((el) => composeRoot(el) === root);
+    const link = [...scope.querySelectorAll(selectors.quoteTweetLink)].find((el) => composeRoot(el) === root);
     if (link) {
       const match = link.href.match(STATUS_URL_RE);
       if (match) return match[0];
@@ -301,7 +348,7 @@
     // The earlier X web client shows the quoted post's card in its quote dialog without a link, and keeps the post in
     // the history entry. The entry is taken only for a compose in a dialog that shows that card
     if (root !== document && root.closest('[role="dialog"]') &&
-        [...root.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
+        [...scope.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
       const quoted = quotedStatusUrl();
       if (quoted) return quoted;
     }
@@ -349,6 +396,31 @@
     if (!id || !/^\d+$/.test(id)) return false;
     const value = BigInt(id);
     return value > 0n && value <= MAX_POST_ID;
+  }
+
+  /**
+   * Whether the page is the new X web client's edit dialog of an existing post: /compose/post with `edit_tweet_id`
+   * in the address, which that client takes as an edit whatever its value. Like the reply address, it counts for any
+   * compose on the page.
+   */
+  function isEditContext() {
+    return COMPOSE_PAGE_RE.test(location.pathname) && new URLSearchParams(location.search).has("edit_tweet_id");
+  }
+
+  /**
+   * Whether the post is scheduled, which X sends later. The earlier X web client shows its scheduled-time button
+   * (SCHEDULED_INDICATOR_SELECTOR) in the clicked compose. The new X web client reopens a scheduled post at
+   * /compose/post with `scheduled_tweet_id` (whatever its value), or shows its scheduled-time button in the clicked
+   * compose: a button without an aria-label that holds the schedule icon (the toolbar's schedule button holds the same
+   * icon and has an aria-label).
+   */
+  function isScheduledContext(root) {
+    if (COMPOSE_PAGE_RE.test(location.pathname) && new URLSearchParams(location.search).has("scheduled_tweet_id")) return true;
+    if ([...root.querySelectorAll(SCHEDULED_INDICATOR_SELECTOR)].some((el) => composeRoot(el) === root)) return true;
+    return [...root.querySelectorAll(SCHEDULE_ICON_SELECTOR)].some((icon) => {
+      const button = icon.closest("button");
+      return button !== null && !button.hasAttribute("aria-label") && composeRoot(button) === root;
+    });
   }
 
   /**
@@ -489,6 +561,12 @@
       showToast(translate(i18n, "reloadPage"), true);
       return;
     }
+
+    // Skip edits of existing posts: Bluesky has no edit, and a new post would repeat the one already sent
+    if (isEditContext()) return;
+
+    // Skip scheduled posts: X sends them later, and Bluesky would get them now
+    if (isScheduledContext(root)) return;
 
     // Skip replies to existing posts unless the user opted in
     if (!postReplies && isReplyContext(root, target)) return;
