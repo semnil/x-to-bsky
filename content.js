@@ -21,8 +21,6 @@
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
   // The largest post id the new X web client's compose page takes as in_reply_to (2^63 - 1)
   const MAX_POST_ID = 9223372036854775807n;
-  // The new X web client's compose page, where it opens its reply and quote dialogs
-  const COMPOSE_PAGE_RE = /^\/compose\/post\/?$/;
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
@@ -308,13 +306,6 @@
       if (quoted) return quoted;
     }
 
-    // The new X web client opens its quote dialog at /compose/post?quote_tweet_id=<post id> and keeps no quoted post in
-    // the history entry. The address is taken only for a compose in a dialog
-    if (root !== document && root.closest('[role="dialog"]') && COMPOSE_PAGE_RE.test(location.pathname)) {
-      const id = addressPostId("quote_tweet_id");
-      if (id) return `https://x.com/i/status/${id}`;
-    }
-
     // Fallback: look for any status link near the compose area
     const textarea = editors[0];
     if (!textarea) return null;
@@ -349,17 +340,15 @@
   // ─── Reply Detection ────────────────────────────────────
 
   /**
-   * The post id in the page's address parameter `name`: a decimal number from 1 to 2^63 - 1, as the new X web client's
-   * compose page takes `in_reply_to`. Null for any other value, an empty one included; that page composes a new post
-   * for such an `in_reply_to`.
-   * @param {string} name
-   * @returns {string|null}
+   * Whether the page's address names a post to reply to: `in_reply_to` holding a post id, a decimal number from 1 to
+   * 2^63 - 1, as the new X web client's compose page takes it. That page composes a new post for any other value,
+   * an empty one included.
    */
-  function addressPostId(name) {
-    const id = new URLSearchParams(location.search).get(name);
-    if (!id || !/^\d+$/.test(id)) return null;
+  function addressNamesReplyTarget() {
+    const id = new URLSearchParams(location.search).get("in_reply_to");
+    if (!id || !/^\d+$/.test(id)) return false;
     const value = BigInt(id);
-    return value > 0n && value <= MAX_POST_ID ? id : null;
+    return value > 0n && value <= MAX_POST_ID;
   }
 
   /**
@@ -375,7 +364,7 @@
    *   (the home/profile inline composer is not on a /status/ page).
    */
   function isReplyContext(root, button) {
-    if (SHARE_PAGE_RE.test(location.pathname) && addressPostId("in_reply_to")) return true;
+    if (SHARE_PAGE_RE.test(location.pathname) && addressNamesReplyTarget()) return true;
     const dialog = button.closest('[role="dialog"]');
     if (dialog) {
       // Dialog-level context may sit above the form; ignore context inside other forms.
