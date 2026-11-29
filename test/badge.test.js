@@ -321,15 +321,17 @@ describe.skipIf(!chromePath)(chromePath ? "content.js sending a post (headless C
 
   /**
    * Open `https://x.com${address}` with `compose` in its body and `sync` settings,
-   * optionally adding the legacy post button, and wait for content.js to take its settings.
+   * optionally adding the legacy post button and, when given, setting `historyState` as the history entry's state
+   * (X opens its composers with one), and wait for content.js to take its settings.
    */
-  async function openCompose(address, compose, sync = {}, legacyButton = true) {
+  async function openCompose(address, compose, sync = {}, legacyButton = true, historyState) {
     served = {
       stub: `${stub({ local: { bskyHandle: "alice.bsky.social" }, sync: { crosspostEnabled: true, ...sync } })}
 window.__sent = [];
 { const send = chrome.runtime.sendMessage; chrome.runtime.sendMessage = (msg, cb) => { window.__sent.push(msg); send(msg, cb); }; }`,
       html: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/__ext/content.css"></head><body>${compose}
 ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</button>' : ''}
+${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringify(historyState)}, "");</script>`}
 <script src="/__ext/stub.js"></script><script src="/__ext/shared.js"></script><script src="/__ext/settings.js"></script>${READS}<script src="/__ext/content.js"></script>
 </body></html>`,
     };
@@ -342,11 +344,11 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     await evaluate('__settle()');
   }
 
-  /** Read the message sent by a click on the compose button. */
-  async function sent(address, compose, sync = {}) {
-    await openCompose(address, compose, sync);
+  /** Read the message sent by a click on the first post button, with `historyState` as in openCompose(). */
+  async function sent(address, compose, sync = {}, historyState) {
+    await openCompose(address, compose, sync, true, historyState);
     return evaluate(`(async () => {
-      document.querySelector('[data-testid="tweetButtonInline"]').click();
+      document.querySelector('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]').click();
       for (let i = 0; i < 100; i++) {
         const msg = __sent.find((m) => m.type === "POST_TO_BSKY");
         if (msg) return msg;
@@ -770,4 +772,67 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     expect((await nativePost(0, 'Reply'))?.thread).toEqual([{text:'Reply',images:[]}]);
   }, 30000);
 
+  // The quote composer of the current X web client (measured 2026-11-29): a modal dialog at /compose/post whose
+  // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
+  const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">
+<button data-testid="app-bar-close" type="button">Close</button>
+${TEXTAREA}${attachments}
+<div data-testid="toolBar"><button data-testid="tweetButton" type="button">Post</button></div>
+</div></div>`;
+  const QUOTED_CARD = `<div data-testid="attachments"><div><div data-testid="Tweet-User-Avatar"></div>
+<div data-testid="User-Name"><span>Someone</span><span>@someone</span><div><time datetime="2026-11-28T01:26:01.000Z">22h</time></div></div>
+<div data-testid="tweetText"><span>quoted</span></div></div></div>`;
+  const QUOTE_DIALOG = dialog(QUOTED_CARD);
+  const quoteEntry = (quotedStatus) => ({ key: "abc123", state: { quotedStatus, fromApp: true, previousPath: "/home" } });
+  const QUOTED = { permalink: "/someone/status/2126487744616755264", id_str: "2126487744616755264", user: { screen_name: "someone" } };
+
+  it("sends the quoted post's URL from the history entry of the current quote composer, which shows the post without a link", async () => {
+    const msg = await sent("/compose/post", QUOTE_DIALOG, { includeQuoteUrl: true }, quoteEntry(QUOTED));
+    expect(msg.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [], quoteUrl: "https://x.com/someone/status/2126487744616755264" }]);
+    expect((await sent("/compose/post", QUOTE_DIALOG, {}, quoteEntry(QUOTED))).thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
+  }, 30000);
+
+  it("builds the quoted post's URL from its author and id when the entry gives no permalink, and takes only a post's path", async () => {
+    const url = async (quoted) => (await sent("/compose/post", QUOTE_DIALOG, { includeQuoteUrl: true }, quoteEntry(quoted))).thread[0].quoteUrl;
+    expect(await url({ id_str: "1", user: { screen_name: "someone" } })).toBe("https://x.com/someone/status/1");
+    expect(await url({ ...QUOTED, permalink: "/someone/status/1/photo/1" })).toBe("https://x.com/someone/status/2126487744616755264");
+    expect(await url({ permalink: "https://example.com/someone/status/1" })).toBeUndefined();
+    expect(await url({ permalink: "//example.com/someone/status/1" })).toBeUndefined();
+    expect(await url({ id_str: "1" })).toBeUndefined();
+    expect(await url({ user: { screen_name: "someone" } })).toBeUndefined();
+  }, 30000);
+
+  it("sends no quoted post's URL from the history entries of a reply or a new post", async () => {
+    const reply = dialog(`<div data-testid="tweet">replied to</div>`);
+    const replyEntry = { key: "abc123", state: { inReplyToStatusId: "1", isSelfThreadReply: false, fromApp: true, previousPath: "/home" } };
+    const replied = await sent("/compose/post", reply, { includeQuoteUrl: true, postReplies: true }, replyEntry);
+    expect(replied.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
+    const newPost = await sent("/compose/post", dialog(), { includeQuoteUrl: true }, { key: "abc123", state: { fromApp: true, previousPath: "/home" } });
+    expect(newPost.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
+  }, 30000);
+
+  it("takes the quoted post from the history entry only for a compose in a dialog that shows the quoted post's card", async () => {
+    const quoteUrl = async (compose) => (await sent("/compose/post", compose, { includeQuoteUrl: true }, quoteEntry(QUOTED))).thread[0].quoteUrl;
+    expect(await quoteUrl(TEXTAREA)).toBeUndefined();
+    expect(await quoteUrl(TEXTAREA + QUOTED_CARD)).toBeUndefined();
+    expect(await quoteUrl(`<form>${TEXTAREA}${QUOTED_CARD}<button data-testid="tweetButton" type="button">Post</button></form>`)).toBeUndefined();
+    expect(await quoteUrl(dialog())).toBeUndefined();
+    expect(await quoteUrl(dialog(`<div data-testid="attachments"><img alt=""></div>`))).toBeUndefined();
+    // Two composes in one dialog: only the one that shows the card takes the entry
+    const form = (card) => `<form>${TEXTAREA}${card}<button data-testid="tweetButton" type="button">Post</button></form>`;
+    const sentFrom = async (index) => {
+      await openCompose("/compose/post", `<div role="dialog" aria-modal="true">${form(QUOTED_CARD)}${form("")}</div>`, { includeQuoteUrl: true }, false, quoteEntry(QUOTED));
+      return evaluate(`(async () => {
+        document.querySelectorAll('[data-testid="tweetButton"]')[${index}].click();
+        for (let i = 0; i < 100; i++) {
+          const msg = __sent.find((m) => m.type === "POST_TO_BSKY");
+          if (msg) return msg;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return null;
+      })()`);
+    };
+    expect((await sentFrom(0)).thread[0].quoteUrl).toBe("https://x.com/someone/status/2126487744616755264");
+    expect((await sentFrom(1)).thread[0].quoteUrl).toBeUndefined();
+  }, 30000);
 });
