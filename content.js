@@ -11,6 +11,8 @@
   const PARENT_WALK_DEPTH = 10;  // levels to walk up from textarea to find compose block
   const STATUS_URL_RE = /https?:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+/;
   const STATUS_PAGE_RE = /\/status\/\d+/;
+  // The path of a post on X, as the quoted post's `permalink` in the quote composer's history entry gives it
+  const POST_PATH_RE = /^\/\w+\/status\/\d+$/;
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
   // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
@@ -291,6 +293,10 @@
       if (match) return match[0];
     }
 
+    // The current X web client renders the quoted post without a link, and keeps it in the history entry
+    const quoted = quotedStatusUrl();
+    if (quoted) return quoted;
+
     // Fallback: look for any status link near the compose area
     const textarea = editors[0];
     if (!textarea) return null;
@@ -304,6 +310,22 @@
     }
 
     return null;
+  }
+
+  /**
+   * The X link of the post the quote composer quotes, from the history entry X opens it with (/compose/post):
+   * `history.state.state.quotedStatus`, by its `permalink`, or else by its author's `user.screen_name` and its
+   * `id_str`. Null when the entry holds no quoted post, as with a reply or a new post.
+   * @returns {string|null}
+   */
+  function quotedStatusUrl() {
+    const quoted = history.state?.state?.quotedStatus;
+    if (!quoted || typeof quoted !== "object") return null;
+    const author = quoted.user?.screen_name;
+    const paths = [quoted.permalink];
+    if (typeof author === "string" && typeof quoted.id_str === "string") paths.push(`/${author}/status/${quoted.id_str}`);
+    const path = paths.find((p) => typeof p === "string" && POST_PATH_RE.test(p));
+    return path ? `https://x.com${path}` : null;
   }
 
   // ─── Reply Detection ────────────────────────────────────
