@@ -773,12 +773,13 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   }, 30000);
 
   // The reply composer of the current X web client (read from its scripts on 2026-11-29): a modal at
-  // /compose/post?in_reply_to=<post id>, which renders no [data-testid="tweet"] for the post replied to
+  // /compose/post?in_reply_to=<post id>, which renders no [data-testid="tweet"] for the post replied to. Its compose
+  // page takes in_reply_to as a reply only when it is a decimal post id from 1 to 2^63 - 1.
   it.each([
     {address:'/compose/post?in_reply_to=1234567890123456789', dialog:true, postReplies:false, sends:false},
-    {address:'/compose/post?in_reply_to=%221234567890123456789%22', dialog:true, postReplies:false, sends:false},
     {address:'/compose/post?in_reply_to=1234567890123456789', dialog:false, postReplies:false, sends:false},
     {address:'/compose/post/?in_reply_to=1', dialog:true, postReplies:false, sends:false},
+    {address:'/compose/post?in_reply_to=9223372036854775807', dialog:true, postReplies:false, sends:false},
     {address:'/intent/post?in_reply_to=1&text=Reply', dialog:true, postReplies:false, sends:false},
     {address:'/intent/tweet?in_reply_to=1', dialog:true, postReplies:false, sends:false},
     {address:'/compose/post?in_reply_to=1234567890123456789', dialog:true, postReplies:true, sends:true},
@@ -786,8 +787,17 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     {address:'/compose/post?quote_tweet_id=1', dialog:true, postReplies:false, sends:true},
     {address:'/compose/post?text=in_reply_to', dialog:true, postReplies:false, sends:true},
     {address:'/home?in_reply_to=1', dialog:true, postReplies:false, sends:true},
-  ])("tells the native reply modal by its address (%j)", async ({address,dialog,postReplies,sends}) => {
-    await openCompose(address, dialog ? '<div role="dialog">' + NATIVE_FORM + '</div>' : NATIVE_FORM, {postReplies}, false);
+    // No post id in in_reply_to: X composes a new post, and the dialog's own markers decide
+    {address:'/compose/post?in_reply_to=', dialog:true, postReplies:false, sends:true},
+    {address:'/intent/tweet?text=hello&in_reply_to=', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to=abc', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to=0', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to=9223372036854775808', dialog:true, postReplies:false, sends:true},
+    {address:'/intent/tweet?text=hello&in_reply_to=', dialog:true, source:true, postReplies:false, sends:false},
+  ])("tells the native reply modal by its address (%j)", async ({address,dialog,source,postReplies,sends}) => {
+    const compose = (source ? '<div data-testid="tweet">Source</div>' : '') + NATIVE_FORM;
+    await openCompose(address, dialog ? '<div role="dialog">' + compose + '</div>' : compose, {postReplies}, false);
     const messages = await evaluate(`(async () => {
       document.querySelector('textarea').value = 'Reply';
       const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
