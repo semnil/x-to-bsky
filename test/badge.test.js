@@ -684,6 +684,46 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     expect((await nativePost(0, 'First'))?.thread).toEqual([{text:'First',images:[]},{text:'Second',images:[]}]);
   }, 30000);
 
+  it.each([false, true])("keeps mixed selector order and overlapping numbered editors (overlap=%s)", async (overlap) => {
+    const row = (text, n, plain) => '<section><textarea' + (n === null ? '' : ' data-testid="tweetTextarea_' + n + '"') + (plain ? ' class="plain"' : '') + '>' + text + '</textarea></section>';
+    const markup = '<form>' + row('First',0,false) + row('Second',1,overlap) + row('Third',overlap ? 2 : null,!overlap) + '<button data-testid="tweetButton" type="button">Post</button></form>';
+    await openCompose('/home', markup, {customSelectors:{tweetTextarea:'[data-testid="tweetTextarea_${n}"], .plain'}}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread.map(p => p.text))).toEqual([['First','Second','Third']]);
+  }, 30000);
+
+  it.each([0, 1])("isolates legacy inline and dialog drafts, images and quotes (button=%s)", async (index) => {
+    const image = (color) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="' + color + '"/></svg>');
+    const row = (text,color) => '<section><textarea data-testid="tweetTextarea_0">' + text + '</textarea><img alt="' + text + '" src="' + image(color) + '"></section><button data-testid="tweetButton" type="button">Post</button>';
+    const quote = '<div data-testid="quoteTweet"><a role="link" href="https://x.com/other/status/1">Quote</a></div>';
+    await openCompose('/home', '<main>' + row('Inline','red') + '<div role="dialog">' + row('Dialog','blue') + quote + '</div></main>', {includeQuoteUrl:true}, false);
+    const thread = await evaluate(`(async () => {
+      await Promise.all([...document.querySelectorAll('img')].map(img => img.decode()));
+      document.querySelectorAll('[data-testid="tweetButton"]')[${index}].click();
+      await __settle();
+      return __sent.find(m => m.type === 'POST_TO_BSKY')?.thread;
+    })()`);
+    expect(thread?.length).toBe(1);
+    expect(thread[0].text).toBe(index ? 'Dialog' : 'Inline');
+    expect(thread[0].images.map(img => img.alt)).toEqual([index ? 'Dialog' : 'Inline']);
+    expect(thread[0].quoteUrl).toBe(index ? 'https://x.com/other/status/1' : undefined);
+  }, 30000);
+
+  it.each([0, 1])("isolates legacy dialog replies from the inline draft (button=%s)", async (index) => {
+    const row = (text) => '<textarea data-testid="tweetTextarea_0">' + text + '</textarea><button data-testid="tweetButton" type="button">Post</button>';
+    await openCompose('/home', row('Inline') + '<div role="dialog"><div data-testid="tweet">Source</div>' + row('Reply') + '</div>', {}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelectorAll('[data-testid="tweetButton"]')[${index}].click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread)).toEqual(index ? [] : [[{text:'Inline',images:[]}]]);
+  }, 30000);
+
   it.each([
     {path:'/home', source:'<div data-testid="tweet">Source</div>', postReplies:false, sends:false},
     {path:'/home', source:'<div data-testid="tweet">Source</div>', postReplies:true, sends:true},
