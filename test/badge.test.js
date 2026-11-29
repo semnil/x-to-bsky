@@ -772,7 +772,44 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect((await nativePost(0, 'Reply'))?.thread).toEqual([{text:'Reply',images:[]}]);
   }, 30000);
 
-  // The quote composer of the current X web client (measured 2026-11-29): a modal dialog at /compose/post whose
+  // The reply composer of the new X web client (read from its scripts on 2026-11-29): a modal at
+  // /compose/post?in_reply_to=<post id>, which renders no [data-testid="tweet"] for the post replied to. Its compose
+  // page takes in_reply_to as a reply only when it is a decimal post id from 1 to 2^63 - 1.
+  it.each([
+    {address:'/compose/post?in_reply_to=1234567890123456789', dialog:true, postReplies:false, sends:false},
+    {address:'/compose/post?in_reply_to=1234567890123456789', dialog:false, postReplies:false, sends:false},
+    {address:'/compose/post/?in_reply_to=1', dialog:true, postReplies:false, sends:false},
+    {address:'/compose/post?in_reply_to=9223372036854775807', dialog:true, postReplies:false, sends:false},
+    {address:'/intent/post?in_reply_to=1&text=Reply', dialog:true, postReplies:false, sends:false},
+    {address:'/intent/tweet?in_reply_to=1', dialog:true, postReplies:false, sends:false},
+    {address:'/compose/post?in_reply_to=1234567890123456789', dialog:true, postReplies:true, sends:true},
+    {address:'/compose/post', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?quote_tweet_id=1', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?text=in_reply_to', dialog:true, postReplies:false, sends:true},
+    {address:'/home?in_reply_to=1', dialog:true, postReplies:false, sends:true},
+    // No post id in in_reply_to: X composes a new post, and the dialog's own markers decide
+    {address:'/compose/post?in_reply_to=', dialog:true, postReplies:false, sends:true},
+    {address:'/intent/tweet?text=hello&in_reply_to=', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to=abc', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to=0', dialog:true, postReplies:false, sends:true},
+    {address:'/compose/post?in_reply_to=9223372036854775808', dialog:true, postReplies:false, sends:true},
+    {address:'/intent/tweet?text=hello&in_reply_to=', dialog:true, source:true, postReplies:false, sends:false},
+  ])("tells the native reply modal by its address (%j)", async ({address,dialog,source,postReplies,sends}) => {
+    const compose = (source ? '<div data-testid="tweet">Source</div>' : '') + NATIVE_FORM;
+    await openCompose(address, dialog ? '<div role="dialog">' + compose + '</div>' : compose, {postReplies}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelector('textarea').value = 'Reply';
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread.map(p => p.text))).toEqual(sends ? [['Reply']] : []);
+  }, 30000);
+
+  // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">
 <button data-testid="app-bar-close" type="button">Close</button>
