@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { spawn } from "node:child_process";
+import { launchChrome } from "./chrome.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -90,55 +90,6 @@ const page = (dir, stubSource, extra = "") => {
 
 const HAS_BADGE = `!!document.querySelector(".xtobsky-badge")`;
 
-/** Start headless Chrome on a DevTools pipe; returns `send(method, params, sessionId)`, `on(method, handler)` and `close()`. */
-function launch() {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "xtobsky-chrome-"));
-  const proc = spawn(chromePath, ["--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check",
-    "--allow-file-access-from-files", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
-  let stderr = "";
-  proc.stdio[2].on("data", (chunk) => { stderr += chunk; });
-  const exited = new Promise((resolve) => proc.once("exit", resolve));
-  let nextId = 0;
-  let buf = "";
-  const pending = new Map();
-  const handlers = new Map();
-  proc.stdio[4].on("data", (chunk) => {
-    buf += chunk.toString("utf8");
-    let i;
-    while ((i = buf.indexOf("\0")) >= 0) {
-      const msg = JSON.parse(buf.slice(0, i));
-      buf = buf.slice(i + 1);
-      if (msg.method) handlers.get(msg.method)?.(msg.params, msg.sessionId);
-      const waiter = pending.get(msg.id);
-      if (!waiter) continue;
-      pending.delete(msg.id);
-      if (msg.error) waiter.reject(new Error(`${waiter.method}: ${JSON.stringify(msg.error)}`));
-      else waiter.resolve(msg.result);
-    }
-  });
-  exited.then((code) => {
-    for (const waiter of pending.values()) waiter.reject(new Error(`Chrome exited (${code}) before answering ${waiter.method}: ${stderr.slice(-2000)}`));
-    pending.clear();
-  });
-  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    const id = ++nextId;
-    pending.set(id, { resolve, reject, method });
-    proc.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + "\0");
-  });
-  const close = async () => {
-    if (proc.exitCode === null) await send("Browser.close").catch(() => {});
-    const timer = new Promise((resolve) => setTimeout(resolve, 5000, "timeout"));
-    if ((await Promise.race([exited, timer])) === "timeout") {
-      proc.kill("SIGKILL");
-      await exited;
-    }
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-  };
-  /** Call `handler(params, sessionId)` on each DevTools event named `method`. */
-  const on = (method, handler) => handlers.set(method, handler);
-  return { send, close, on };
-}
-
 describe.skipIf(!chromePath)(chromePath ? "post button badge (headless Chrome)" : "post button badge (skipped: no Chrome at CHROME_PATH or the usual install path)", () => {
   let chrome;
   let sessionId;
@@ -158,15 +109,18 @@ describe.skipIf(!chromePath)(chromePath ? "post button badge (headless Chrome)" 
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xtobsky-page-"));
-    chrome = launch();
+    chrome = launchChrome(chromePath);
     const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
     ({ sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true }));
     await chrome.send("Page.navigate", { url: page(dir, stub({ local: { bskyHandle: "alice.bsky.social" }, sync: {} })) }, sessionId);
   }, 30000);
 
   afterAll(async () => {
-    await chrome?.close();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      await chrome?.close();
+    } finally {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    }
   }, 30000);
 
   it("fills the badge with the page's background color", async () => {
@@ -246,14 +200,17 @@ describe.skipIf(!chromePath)(chromePath ? "content.js reading the settings (head
   const BADGES = `[!!document.querySelector("#custom-post .xtobsky-badge"), !!document.querySelector('[data-testid="tweetButtonInline"] .xtobsky-badge')]`;
 
   beforeAll(async () => {
-    chrome = launch();
+    chrome = launchChrome(chromePath);
     const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
     ({ sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true }));
   }, 30000);
 
   afterAll(async () => {
-    await chrome?.close();
-    for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      await chrome?.close();
+    } finally {
+      for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+    }
   }, 30000);
 
   it("takes what its first read gives", async () => {
@@ -352,7 +309,7 @@ window.__sent = [];
   }
 
   beforeAll(async () => {
-    chrome = launch();
+    chrome = launchChrome(chromePath);
     const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
     ({ sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true }));
     chrome.on("Fetch.requestPaused", ({ requestId, request }, eventSession) => {

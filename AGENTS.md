@@ -26,6 +26,8 @@ x-to-bsky/
 ├── docs/decisions/      # Records of closed decisions, one file per subject (EN; JA is <subject>.ja.md)
 ├── build.sh             # zip packaging
 ├── test/lib.test.js     # Vitest unit tests (lib.js)
+├── test/chrome.js       # Headless Chrome process and DevTools pipe helper used by badge.test.js
+├── test/chrome.test.js  # Vitest: process lifecycle doubles and a Node child (fixtures/devtools-process.cjs); these tests never start Chrome
 ├── test/background.test.js # Vitest: link card fetch destinations, the removal of mentions that do not exist, the move of the settings into sync when it starts, and where it reads the settings, with background.js driven through its message listener and chrome / fetch stubbed
 ├── test/settings.test.js # Vitest: settings.js — reads, writes, the move into sync, the changes content.js takes, the link card condition, and no other script calling a chrome.storage area itself
 ├── test/pages.test.js   # Vitest: popup.html / options.html run their scripts on a stand-in DOM: where they store the settings, the link card toggle without the permission, refused writes, and settings changed elsewhere while they are open
@@ -157,6 +159,8 @@ npm test      # vitest run — lib and settings unit tests, background.js and th
 ```
 
 Vitest excludes `.github/tests/`; the `Issue auto-assignment` workflow runs its Node tests with `node --test .github/tests/issue-auto-assign.test.cjs` on pull requests.
+
+The Chrome helper requests `Browser.close` and waits up to five seconds for process exit, including when the command has no reply. If Chrome has not exited, it ends the DevTools command pipe and waits another five seconds. It sends no termination signals. A process that still has not exited fails cleanup with its PID and private profile path; the profile is retained for inspection. An observed exit with a nonzero code or a signal also fails cleanup and reports both status fields. The helper's own tests use process doubles and Node children, so they can run without launching Chrome (`npm test -- --exclude test/badge.test.js`).
 
 Manual testing in the browser:
 
