@@ -28,6 +28,9 @@
   const SCHEDULE_ICON_SELECTOR = '[data-icon="icon-calendar-schedule"]';
   // The earlier X web client's scheduled-time button in a compose ("Will send on …"; measured 2026-11-29)
   const SCHEDULED_INDICATOR_SELECTOR = '[data-testid="scheduledTweetIndicator"]';
+  // The media picker of the new X web client's compose toolbar ("Add media"), rendered even when the toolbar folds the
+  // button into its menu; a poll choice's image input has no `multiple`
+  const MEDIA_PICKER_SELECTOR = 'input[type="file"][multiple]';
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
@@ -130,7 +133,7 @@
    * Return the nearest independently composed form or dialog, or the inline page. The new X web client draws each post
    * of a thread in a native compose form of its own, all in the compose dialog, with the post button ("Post all") in
    * the focused post's form only. A native compose form in a thread dialog (isThreadDialog) belongs to that dialog,
-   * which is then the thread's compose; native compose forms that each hold a post button stay apart.
+   * which is then the thread's compose; native compose forms that each hold a toolbar stay apart.
    */
   function composeRoot(el) {
     const owner = el.closest('form, [role="dialog"]');
@@ -143,16 +146,14 @@
 
   /**
    * Whether `dialog` holds a thread of the new X web client: two or more native compose forms whose nearest dialog it
-   * is, and one post button among them. A post button here is one the default or the custom selector finds, enabled or
-   * not, so a custom selector that takes enabled buttons only does not merge drafts whose other button is disabled.
+   * is, and one compose toolbar among them. That client renders the toolbar, with its post button, only in the focused
+   * post's form of a thread, and drafts sent apart each have one; the toolbar is told by its media picker
+   * (MEDIA_PICKER_SELECTOR), not by the post button selectors, so their custom values do not decide it.
    */
   function isThreadDialog(dialog) {
     const forms = [...dialog.querySelectorAll(NATIVE_COMPOSE_SELECTOR)]
       .filter((form) => form.parentElement?.closest('[role="dialog"]') === dialog);
-    if (forms.length < 2) return false;
-    const postButtons = `${DEFAULT_SELECTORS.postButton}, ${selectors.postButton}`;
-    const buttons = forms.flatMap((form) => [...form.querySelectorAll(postButtons)].filter((button) => button.closest("form") === form));
-    return buttons.length === 1;
+    return forms.length >= 2 && forms.filter((form) => form.querySelector(MEDIA_PICKER_SELECTOR)).length === 1;
   }
 
   /** Whether `root` is a native compose form, or a dialog that holds a thread of the new X web client. */

@@ -810,8 +810,9 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   }, 30000);
 
   // The thread composer of the new X web client (read from its scripts on 2026-11-29): each post is a native compose
-  // form of its own in the compose dialog, and only the focused post's form holds the post button ("Post all")
-  const NATIVE_FORM_WITHOUT_POST = NATIVE_FORM.replace('bg-btn-primary', 'bg-btn-secondary');
+  // form of its own in the compose dialog, and only the focused post's form holds the toolbar, with its media picker
+  // and the post button ("Post all"); the other posts' forms hold the post body only
+  const NATIVE_THREAD_POST = NATIVE_FORM.slice(0, NATIVE_FORM.indexOf('<div class="after:x-scroll-fade-end')) + '</form>';
   const svgImage = (alt) => '<img alt="' + alt + '" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/></svg>') + '">';
   const withImage = (form, alt) => form.replace('</form>', svgImage(alt) + '</form>');
 
@@ -834,9 +835,9 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   }
 
   it.each([
-    {focused: 'last', forms: [NATIVE_FORM_WITHOUT_POST, NATIVE_FORM_WITHOUT_POST, NATIVE_FORM]},
-    {focused: 'first', forms: [NATIVE_FORM, NATIVE_FORM_WITHOUT_POST, NATIVE_FORM_WITHOUT_POST]},
-    {focused: 'middle', forms: [NATIVE_FORM_WITHOUT_POST, NATIVE_FORM, NATIVE_FORM_WITHOUT_POST]},
+    {focused: 'last', forms: [NATIVE_THREAD_POST, NATIVE_THREAD_POST, NATIVE_FORM]},
+    {focused: 'first', forms: [NATIVE_FORM, NATIVE_THREAD_POST, NATIVE_THREAD_POST]},
+    {focused: 'middle', forms: [NATIVE_THREAD_POST, NATIVE_FORM, NATIVE_THREAD_POST]},
   ])("sends every post of the new client's thread, whichever post holds the button ($focused)", async ({forms}) => {
     await openCompose('/compose/post', '<div role="dialog"><div>' + forms.join('') + '</div></div>', {}, false);
     expect(await nativeThread(['First', 'Second', 'Third'])).toEqual([[
@@ -845,7 +846,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   }, 30000);
 
   it("keeps each thread post's images in its own form, and takes none from the dialog outside the forms", async () => {
-    const forms = withImage(NATIVE_FORM_WITHOUT_POST, 'first image') + withImage(NATIVE_FORM, 'second image');
+    const forms = withImage(NATIVE_THREAD_POST, 'first image') + withImage(NATIVE_FORM, 'second image');
     await openCompose('/compose/post', '<div role="dialog">' + svgImage('outside image') + '<div>' + forms + '</div></div>', {}, false);
     expect(await nativeThread(['First', 'Second'])).toEqual([[
       {text: 'First', images: ['first image']}, {text: 'Second', images: ['second image']},
@@ -853,7 +854,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   }, 30000);
 
   it("keeps native forms outside a dialog apart", async () => {
-    await openCompose('/home', NATIVE_FORM_WITHOUT_POST + NATIVE_FORM, {}, false);
+    await openCompose('/home', NATIVE_THREAD_POST + NATIVE_FORM, {}, false);
     expect(await nativeThread(['Other', 'Clicked'])).toEqual([[{text: 'Clicked', images: []}]]);
   }, 30000);
 
@@ -876,6 +877,36 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     }
   }, 30000);
 
+  it("tells a thread by its one toolbar, whatever the post button selectors are", async () => {
+    // Drafts that each hold a toolbar stay apart, with a custom class and an enabled-only custom selector too
+    const custom = NATIVE_FORM.replace('bg-btn-primary', 'custom-post');
+    for (const postButton of ['button.custom-post:enabled', 'button.custom-post:not([disabled])']) {
+      for (const button of [0, 1]) {
+        await openCompose('/compose/post', '<div role="dialog"><div>' + custom + custom + '</div></div>', {customSelectors: {postButton}}, false);
+        expect(await evaluate(`(async () => {
+          document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = 'AB'[i]; });
+          const button = document.querySelectorAll('button.custom-post')[${button}];
+          button.disabled = false;
+          button.click();
+          await __settle();
+          for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
+          return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => p.text));
+        })()`)).toEqual([[button ? 'B' : 'A']]);
+      }
+    }
+    // A thread whose post button only a custom selector finds is still one thread
+    await openCompose('/compose/post', '<div role="dialog"><div>' + NATIVE_THREAD_POST + custom + '</div></div>', {customSelectors: {postButton: 'button.custom-post'}}, false);
+    expect(await evaluate(`(async () => {
+      document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = ['First', 'Second'][i]; });
+      const button = document.querySelector('button.custom-post');
+      button.disabled = false;
+      button.click();
+      await __settle();
+      for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
+      return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => p.text));
+    })()`)).toEqual([['First', 'Second']]);
+  }, 30000);
+
   it("reads a reply source or a scheduled time only in the clicked form when native forms each hold a post button", async () => {
     const source = '<div data-testid="tweet">Reply source</div>';
     const scheduled = '<button data-slot="xds-button" type="button"><svg data-icon="icon-calendar-schedule"></svg><span>Will send on …</span></button>';
@@ -889,7 +920,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   it("takes the quoted post of a thread from the first post's own form only", async () => {
     const quote = (id) => '<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/' + id + '">quoted</a></div>';
     const thread = async (outside, first, second) => {
-      const forms = NATIVE_FORM_WITHOUT_POST.replace('</form>', first + '</form>') + NATIVE_FORM.replace('</form>', second + '</form>');
+      const forms = NATIVE_THREAD_POST.replace('</form>', first + '</form>') + NATIVE_FORM.replace('</form>', second + '</form>');
       await openCompose('/compose/post', '<div role="dialog">' + outside + '<div>' + forms + '</div></div>', {includeQuoteUrl: true}, false);
       return (await nativeThread(['First', 'Second']))[0][0].quoteUrl;
     };
@@ -925,12 +956,12 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
 
   it.each([
     {name: 'scheduled time in the form', address: '/compose/post', compose: '<div role="dialog">' + withScheduleToolbar(withScheduledTime(NATIVE_FORM)) + '</div>', sends: false},
-    {name: 'scheduled time in the thread\'s first post', address: '/compose/post', compose: '<div role="dialog"><div>' + withScheduledTime(NATIVE_FORM_WITHOUT_POST) + NATIVE_FORM + '</div></div>', sends: false},
+    {name: 'scheduled time in the thread\'s first post', address: '/compose/post', compose: '<div role="dialog"><div>' + withScheduledTime(NATIVE_THREAD_POST) + NATIVE_FORM + '</div></div>', sends: false},
     {name: 'scheduled time in the home compose', address: '/home', compose: withScheduledTime(NATIVE_FORM), sends: false},
     {name: 'reopened scheduled post', address: '/compose/post?scheduled_tweet_id=1234567890123456789', compose: '<div role="dialog">' + NATIVE_FORM + '</div>', sends: false},
     {name: 'reopened scheduled post without a value', address: '/compose/post?scheduled_tweet_id=', compose: '<div role="dialog">' + NATIVE_FORM + '</div>', sends: false},
     {name: 'toolbar schedule button only', address: '/compose/post', compose: '<div role="dialog">' + withScheduleToolbar(NATIVE_FORM) + '</div>', sends: true},
-    {name: 'scheduled time in another compose', address: '/home', compose: withScheduledTime(NATIVE_FORM_WITHOUT_POST) + NATIVE_FORM, sends: true},
+    {name: 'scheduled time in another compose', address: '/home', compose: withScheduledTime(NATIVE_THREAD_POST) + NATIVE_FORM, sends: true},
     {name: 'scheduled_tweet_id on another page', address: '/home?scheduled_tweet_id=1', compose: NATIVE_FORM, sends: true},
   ])("sends no scheduled post of the new client ($name)", async ({address, compose, sends}) => {
     await openCompose(address, compose, {}, false);
