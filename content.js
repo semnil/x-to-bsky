@@ -16,7 +16,8 @@
   // The quoted post's card in the quote dialog of the current X web client, which has no link
   const QUOTED_CARD_SELECTOR = '[data-testid="attachments"] [data-testid="User-Name"]';
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
-  // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on
+  // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on, the current X web
+  // client's reply composer included (/compose/post?in_reply_to=…)
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
@@ -338,12 +339,17 @@
 
   /**
    * Detect whether the active compose is a reply to an existing post.
+   * - Address: the current X web client opens its reply composer at /compose/post?in_reply_to=<post id>, and an X
+   *   share link takes in_reply_to too (x.com/intent/post?in_reply_to=…). That client renders no [data-testid="tweet"]
+   *   for the post replied to, which the modal check reads. The address belongs to the page, not to the clicked
+   *   compose; it counts for any compose there, since leaving a post out of Bluesky is the lesser mistake.
    * - Modal: a reply modal renders the source tweet above the composer, whereas
    *   a quote modal embeds it as a quoteTweet and a new-post modal has neither.
    * - Inline: an inline composer on a /status/ page is an inline reply
    *   (the home/profile inline composer is not on a /status/ page).
    */
   function isReplyContext(root, button) {
+    if (SHARE_PAGE_RE.test(location.pathname) && new URLSearchParams(location.search).has("in_reply_to")) return true;
     const dialog = button.closest('[role="dialog"]');
     if (dialog) {
       // Dialog-level context may sit above the form; ignore context inside other forms.
