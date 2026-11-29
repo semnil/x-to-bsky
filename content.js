@@ -13,13 +13,13 @@
   const STATUS_PAGE_RE = /\/status\/\d+/;
   // The path of a post on X, as the quoted post's `permalink` in the quote composer's history entry gives it
   const POST_PATH_RE = /^\/\w+\/status\/\d+$/;
-  // The quoted post's card in the quote dialog of the current X web client, which has no link
+  // The quoted post's card in the quote dialog of the earlier X web client, which has no link
   const QUOTED_CARD_SELECTOR = '[data-testid="attachments"] [data-testid="User-Name"]';
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
-  // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on, the current X web
+  // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on, the new X web
   // client's reply composer included (/compose/post?in_reply_to=…)
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
-  // The largest post id the current X web client's compose page takes as in_reply_to (2^63 - 1)
+  // The largest post id the new X web client's compose page takes as in_reply_to (2^63 - 1)
   const MAX_POST_ID = 9223372036854775807n;
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
@@ -298,7 +298,7 @@
       if (match) return match[0];
     }
 
-    // The current X web client shows the quoted post's card in its quote dialog without a link, and keeps the post in
+    // The earlier X web client shows the quoted post's card in its quote dialog without a link, and keeps the post in
     // the history entry. The entry is taken only for a compose in a dialog that shows that card
     if (root !== document && root.closest('[role="dialog"]') &&
         [...root.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
@@ -341,7 +341,7 @@
 
   /**
    * Whether the page's address names a post to reply to: `in_reply_to` holding a post id, a decimal number from 1 to
-   * 2^63 - 1, as the current X web client's compose page takes it. That page composes a new post for any other value,
+   * 2^63 - 1, as the new X web client's compose page takes it. That page composes a new post for any other value,
    * an empty one included.
    */
   function addressNamesReplyTarget() {
@@ -353,7 +353,7 @@
 
   /**
    * Detect whether the active compose is a reply to an existing post.
-   * - Address: the current X web client opens its reply composer at /compose/post?in_reply_to=<post id>, and an X
+   * - Address: the new X web client opens its reply composer at /compose/post?in_reply_to=<post id>, and an X
    *   share link takes in_reply_to too (x.com/intent/post?in_reply_to=…). That client renders no [data-testid="tweet"]
    *   for the post replied to, which the modal check reads. The address belongs to the page, not to the clicked
    *   compose; it counts for any compose there, since leaving a post out of Bluesky is the lesser mistake. An address

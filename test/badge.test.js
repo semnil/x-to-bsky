@@ -772,7 +772,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect((await nativePost(0, 'Reply'))?.thread).toEqual([{text:'Reply',images:[]}]);
   }, 30000);
 
-  // The reply composer of the current X web client (read from its scripts on 2026-11-29): a modal at
+  // The reply composer of the new X web client (read from its scripts on 2026-11-29): a modal at
   // /compose/post?in_reply_to=<post id>, which renders no [data-testid="tweet"] for the post replied to. Its compose
   // page takes in_reply_to as a reply only when it is a decimal post id from 1 to 2^63 - 1.
   it.each([
@@ -809,7 +809,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(messages.map(m => m.thread.map(p => p.text))).toEqual(sends ? [['Reply']] : []);
   }, 30000);
 
-  // The quote composer of the current X web client (measured 2026-11-29): a modal dialog at /compose/post whose
+  // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">
 <button data-testid="app-bar-close" type="button">Close</button>
