@@ -862,6 +862,20 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(await nativeThread(['A', 'B'], button)).toEqual([[{text: button ? 'B' : 'A', images: []}]]);
   }, 30000);
 
+  it("keeps native drafts apart when a custom post selector takes enabled buttons only and the other button is disabled", async () => {
+    const scheduled = '<button data-slot="xds-button" type="button"><svg data-icon="icon-calendar-schedule"></svg><span>Will send on …</span></button>';
+    for (const postButton of [NATIVE_POST + ':enabled', NATIVE_POST + ':not([disabled])']) {
+      for (const button of [0, 1]) {
+        await openCompose('/compose/post', '<div role="dialog"><div>' + NATIVE_FORM + NATIVE_FORM + '</div></div>', {customSelectors: {postButton}}, false);
+        expect(await nativeThread(['A', 'B'], button)).toEqual([[{text: button ? 'B' : 'A', images: []}]]);
+      }
+      // The other draft's scheduled time does not stop the clicked one
+      const other = NATIVE_FORM.replace('</form>', scheduled + '</form>');
+      await openCompose('/compose/post', '<div role="dialog"><div>' + other + NATIVE_FORM + '</div></div>', {customSelectors: {postButton}}, false);
+      expect(await nativeThread(['A', 'B'], 1)).toEqual([[{text: 'B', images: []}]]);
+    }
+  }, 30000);
+
   it("reads a reply source or a scheduled time only in the clicked form when native forms each hold a post button", async () => {
     const source = '<div data-testid="tweet">Reply source</div>';
     const scheduled = '<button data-slot="xds-button" type="button"><svg data-icon="icon-calendar-schedule"></svg><span>Will send on …</span></button>';

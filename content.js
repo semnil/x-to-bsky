@@ -143,13 +143,15 @@
 
   /**
    * Whether `dialog` holds a thread of the new X web client: two or more native compose forms whose nearest dialog it
-   * is, and one post button among them.
+   * is, and one post button among them. A post button here is one the default or the custom selector finds, enabled or
+   * not, so a custom selector that takes enabled buttons only does not merge drafts whose other button is disabled.
    */
   function isThreadDialog(dialog) {
     const forms = [...dialog.querySelectorAll(NATIVE_COMPOSE_SELECTOR)]
       .filter((form) => form.parentElement?.closest('[role="dialog"]') === dialog);
     if (forms.length < 2) return false;
-    const buttons = forms.flatMap((form) => [...form.querySelectorAll(selectors.postButton)].filter((button) => button.closest("form") === form));
+    const postButtons = `${DEFAULT_SELECTORS.postButton}, ${selectors.postButton}`;
+    const buttons = forms.flatMap((form) => [...form.querySelectorAll(postButtons)].filter((button) => button.closest("form") === form));
     return buttons.length === 1;
   }
 
