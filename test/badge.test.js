@@ -872,4 +872,38 @@ ${TEXTAREA}${attachments}
     expect((await sentFrom(0)).thread[0].quoteUrl).toBe("https://x.com/someone/status/2126487744616755264");
     expect((await sentFrom(1)).thread[0].quoteUrl).toBeUndefined();
   }, 30000);
+
+  // The quote composer of the new X web client (read from its scripts on 2026-11-29): a modal surface
+  // ([role="dialog"][data-slot="xds-modal-surface"]) at /compose/post?quote_tweet_id=<post id>, with no quoted post in
+  // the history entry. X itself posts the quote with https://x.com/i/status/<post id> as its attachment_url.
+  const nativeQuoteUrl = async (address, { dialog = true, includeQuoteUrl = true, extra = "" } = {}) => {
+    const form = NATIVE_FORM.replace("</form>", extra + "</form>");
+    const compose = dialog ? `<div role="dialog" data-slot="xds-modal-surface">${form}</div>` : form;
+    await openCompose(address, compose, { includeQuoteUrl }, false);
+    const msg = await nativePost(0, "Quote");
+    expect(msg?.thread.map((p) => p.text)).toEqual(["Quote"]);
+    return msg.thread[0].quoteUrl;
+  };
+
+  it("sends the quoted post's URL from the address of the new client's quote dialog", async () => {
+    expect(await nativeQuoteUrl("/compose/post?quote_tweet_id=1234567890123456789")).toBe("https://x.com/i/status/1234567890123456789");
+    expect(await nativeQuoteUrl("/compose/post/?quote_tweet_id=1")).toBe("https://x.com/i/status/1");
+    expect(await nativeQuoteUrl("/compose/post?quote_tweet_id=9223372036854775807")).toBe("https://x.com/i/status/9223372036854775807");
+    expect(await nativeQuoteUrl("/compose/post?quote_tweet_id=1234567890123456789", { includeQuoteUrl: false })).toBeUndefined();
+  }, 30000);
+
+  it("takes no post id from the address that is not one, and none outside a dialog or the compose page", async () => {
+    for (const id of ["", "abc", "0", "-1", "1.5", "9223372036854775808"]) {
+      expect(await nativeQuoteUrl(`/compose/post?quote_tweet_id=${id}`)).toBeUndefined();
+    }
+    expect(await nativeQuoteUrl("/compose/post?quote_tweet_id")).toBeUndefined();
+    expect(await nativeQuoteUrl("/compose/post?quote_tweet_id=1", { dialog: false })).toBeUndefined();
+    expect(await nativeQuoteUrl("/home?quote_tweet_id=1")).toBeUndefined();
+    expect(await nativeQuoteUrl("/intent/post?quote_tweet_id=1")).toBeUndefined();
+  }, 30000);
+
+  it("prefers the quoted post's link in the compose to the address", async () => {
+    const link = '<div data-testid="quoteTweet"><a role="link" href="https://x.com/someone/status/2">quoted</a></div>';
+    expect(await nativeQuoteUrl("/compose/post?quote_tweet_id=1", { extra: link })).toBe("https://x.com/someone/status/2");
+  }, 30000);
 });
