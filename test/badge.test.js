@@ -666,6 +666,41 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     expect((await nativePost(0, 'Shared link'))?.thread).toEqual([{text:'Shared link',images:[],share:{via:null,text:'Shared link'}}]);
   }, 30000);
 
+  it.each([
+    '[data-testid="tweetTextarea_${n}"], textarea',
+    'textarea, [data-testid="tweetTextarea_${n}"]',
+  ])("reads each editor once with mixed indexed and unindexed selectors (%s)", async (tweetTextarea) => {
+    const form = NATIVE_FORM.replace('</textarea>', 'First</textarea><textarea>Second</textarea>');
+    await openCompose('/home', form, {customSelectors:{tweetTextarea}}, false);
+    // Bound selector queries so a regression fails without hanging the Chrome process.
+    await evaluate(`(() => {
+      const query = Element.prototype.querySelectorAll;
+      let queries = 0;
+      Element.prototype.querySelectorAll = function(selector) {
+        if (selector.includes('tweetTextarea_') && ++queries > 50) throw new Error('Repeated editor query');
+        return query.call(this, selector);
+      };
+    })()`);
+    expect((await nativePost(0, 'First'))?.thread).toEqual([{text:'First',images:[]},{text:'Second',images:[]}]);
+  }, 30000);
+
+  it.each([
+    {path:'/home', source:'<div data-testid="tweet">Source</div>', postReplies:false, sends:false},
+    {path:'/home', source:'<div data-testid="tweet">Source</div>', postReplies:true, sends:true},
+    {path:'/someone/status/1', source:'', postReplies:false, sends:true},
+    {path:'/home', source:'<div data-testid="quoteTweet"><a role="link" href="https://x.com/other/status/1">Quote</a></div>', postReplies:false, sends:true},
+  ])("uses fallback editors for modal reply detection (%j)", async ({path,source,postReplies,sends}) => {
+    const editor = '<div class="DraftEditor-root"><div data-block><span data-text="true">Fallback</span></div></div>';
+    const markup = '<div role="dialog">' + source + '<form>' + editor + '<button type="button" data-testid="tweetButton">Post</button></form></div>';
+    await openCompose(path, markup, {postReplies}, false);
+    const messages = await evaluate(`(async () => {
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread)).toEqual(sends ? [[{text:'Fallback',images:[]}]] : []);
+  }, 30000);
+
   it("keeps native inline replies opt-in on a status page", async () => {
     await openCompose('/someone/status/1', NATIVE_FORM, {}, false);
     expect(await evaluate(`(() => {

@@ -145,8 +145,15 @@
     if (!selectors.tweetTextarea.includes("${n}")) {
       return root.querySelectorAll(selectors.tweetTextarea)[index] || null;
     }
-    const sel = selectors.tweetTextarea.replace("${n}", String(index));
-    return root.querySelector(sel);
+    // A custom selector may combine indexed and unindexed branches. Read each editor once.
+    const editors = new Set();
+    for (let n = 0; ; n++) {
+      const before = editors.size;
+      const sel = selectors.tweetTextarea.replaceAll("${n}", String(n));
+      root.querySelectorAll(sel).forEach((editor) => editors.add(editor));
+      if (editors.size > index) return [...editors][index];
+      if (editors.size === before) return null;
+    }
   }
 
   /**
@@ -316,7 +323,7 @@
    *   (the home/profile inline composer is not on a /status/ page).
    */
   function isReplyContext(root) {
-    const textarea = getTextareaEl(0, root);
+    const textarea = getTextareaEl(0, root) || root.querySelector(selectors.fallbackEditor);
     const dialog = textarea ? textarea.closest('[role="dialog"]') : null;
     if (dialog) {
       // Dialog-level context may sit above the form; ignore context inside other forms.
