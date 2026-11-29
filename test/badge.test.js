@@ -536,6 +536,84 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     expect(await evaluate(`({badges:document.querySelectorAll('.xtobsky-badge').length, overflow:getComputedStyle(document.querySelector(${JSON.stringify(NATIVE_POST)})).overflow})`)).toEqual({badges:0, overflow:'clip'});
   }, 30000);
 
+  it.each([false, true])("upgrades saved legacy defaults on initial or live settings (live=%s)", async (live) => {
+    const customSelectors = {
+      postButton: '[data-testid="tweetButton"], [data-testid="tweetButtonInline"]',
+      tweetTextarea: '[data-testid="tweetTextarea_${n}"]',
+      textSpan: '[data-text="true"]',
+      fallbackEditor: '.DraftEditor-root [data-text="true"]',
+      quoteTweetLink: '[data-testid="quoteTweet"] a[role="link"][href*="/status/"]',
+    };
+    await openCompose('/home', NATIVE_FORM, live ? {} : {customSelectors}, false);
+    if (live) await evaluate(`__fireStorageChange({customSelectors:{newValue:${JSON.stringify(customSelectors)}}},'sync');__settle()`);
+    expect(await evaluate(`document.querySelectorAll('.xtobsky-badge').length`)).toBe(1);
+    expect((await nativePost(0, 'Saved defaults'))?.thread).toEqual([{text:'Saved defaults', images:[]}]);
+  }, 30000);
+
+  it("restores the badge class after X replaces button classes", async () => {
+    await openCompose('/home', '<style>.overflow-clip{overflow:clip}</style>' + NATIVE_FORM, {}, false);
+    await evaluate(`(async () => {
+      document.querySelector(${JSON.stringify(NATIVE_POST)}).classList.remove('xtobsky-post-button');
+      document.body.appendChild(document.createElement('div'));
+      await __settle();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    expect(await evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      return {cls:button.classList.contains('xtobsky-post-button'), overflow:getComputedStyle(button).overflow, position:getComputedStyle(button).position};
+    })()`)).toEqual({cls:true, overflow:'visible', position:'relative'});
+    await evaluate(`__fireStorageChange({crosspostEnabled:{newValue:false}},'sync');__settle()`);
+    expect(await evaluate(`document.querySelectorAll('.xtobsky-badge, .xtobsky-post-button').length`)).toBe(0);
+  }, 30000);
+
+  it("removes and restores badges as native buttons and editors stop matching", async () => {
+    await openCompose('/home', NATIVE_FORM, {}, false);
+    const snapshots = await evaluate(`(async () => {
+      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      const editor = document.querySelector('textarea');
+      const parent = editor.parentElement;
+      const samples = [];
+      const sample = async () => {
+        await __settle();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        samples.push([!!button.querySelector('.xtobsky-badge'), button.classList.contains('xtobsky-post-button')]);
+      };
+      await sample();
+      editor.remove(); await sample(); parent.appendChild(editor); await sample();
+      button.classList.remove('bg-btn-primary'); await sample(); button.classList.add('bg-btn-primary'); await sample();
+      editor.removeAttribute('aria-autocomplete'); await sample(); editor.setAttribute('aria-autocomplete','list'); await sample();
+      return samples;
+    })()`);
+    expect(snapshots).toEqual([[true,true],[false,false],[true,true],[false,false],[true,true],[false,false],[true,true]]);
+  }, 30000);
+
+  it.each(['[data-editor]', '[data-editor="${n}"]'])("isolates custom editors and quotes by clicked form (%s)", async (tweetTextarea) => {
+    const form = NATIVE_FORM.replace('aria-autocomplete="list"', 'data-editor="0"');
+    const other = form.replace('</form>', '<a href="https://x.com/other/status/1">Private quote</a></form>');
+    await openCompose('/home', other + form, {includeQuoteUrl:true, customSelectors:{postButton:NATIVE_POST,tweetTextarea}}, false);
+    await evaluate(`document.querySelector('textarea').value = 'Private draft'`);
+    expect((await nativePost(1, 'Selected draft'))?.thread).toEqual([{text:'Selected draft', images:[]}]);
+  }, 30000);
+
+  it.each([true, false])("isolates reply context from other forms in one dialog (reply=%s)", async (reply) => {
+    const quote = '<div data-testid="quoteTweet"><a role="link" href="https://x.com/other/status/1">Quote</a></div>';
+    const source = '<div data-testid="tweet">Reply source</div>';
+    const form = NATIVE_FORM.replace('aria-autocomplete="list"', 'data-editor');
+    const other = form.replace('</form>', (reply ? quote : source) + '</form>');
+    const chosen = form.replace('</form>', (reply ? source : '') + '</form>');
+    await openCompose('/home', '<div role="dialog">' + other + chosen + '</div>', {customSelectors:{postButton:NATIVE_POST,tweetTextarea:'[data-editor]'}}, false);
+    const messages = await evaluate(`(async () => {
+      const form = document.querySelectorAll('form')[1];
+      form.querySelector('textarea').value = 'Chosen';
+      const button = form.querySelector(${JSON.stringify(NATIVE_POST)});
+      button.disabled = false;
+      button.click();
+      await __settle();
+      return __sent.filter(m => m.type === 'POST_TO_BSKY');
+    })()`);
+    expect(messages.map(m => m.thread)).toEqual(reply ? [] : [[{text:'Chosen',images:[]}]]);
+  }, 30000);
+
   it("honors custom post selectors and restores native defaults when reset", async () => {
     await openCompose('/home', NATIVE_FORM, {customSelectors:{postButton:'#absent'}}, false);
     expect(await evaluate(`document.querySelectorAll('.xtobsky-badge').length`)).toBe(0);
@@ -548,8 +626,10 @@ ${legacyButton ? '<button data-testid="tweetButtonInline" type="button">Post</bu
     expect((await nativePost(0, 'Custom editor'))?.thread).toEqual([{text:'Custom editor', images:[]}]);
   }, 30000);
 
-  it("keeps native editor images in their own row within a multi-editor form", async () => {
-    await openCompose('/home', NATIVE_FORM, {}, false);
+  it.each([false, true])("keeps editor images in their own row within a multi-editor form (custom=%s)", async (custom) => {
+    const form = custom ? NATIVE_FORM.replace('aria-autocomplete="list"', 'data-editor') : NATIVE_FORM;
+    const settings = custom ? {customSelectors:{postButton:NATIVE_POST,tweetTextarea:'[data-editor]'}} : {};
+    await openCompose('/home', form, settings, false);
     const result = await evaluate(`(async () => {
       const form = document.querySelector('form');
       const first = form.firstElementChild;

@@ -3,17 +3,25 @@
 // Native composers keep the editor and toolbar in one form.
 const NATIVE_EDITOR_SELECTOR = 'textarea[aria-multiline="true"][aria-autocomplete="list"]';
 const NATIVE_COMPOSE_SELECTOR = `form:has(${NATIVE_EDITOR_SELECTOR})`;
+const LEGACY_POST_BUTTON_SELECTOR = '[data-testid="tweetButton"], [data-testid="tweetButtonInline"]';
 
 // Default DOM selectors for X's compose UI.
 // Users can override via the Advanced section in options.
 // eslint-disable-next-line no-unused-vars
 const DEFAULT_SELECTORS = {
-  postButton: `[data-testid="tweetButton"], [data-testid="tweetButtonInline"], ${NATIVE_COMPOSE_SELECTOR} button[data-slot="xds-button"].bg-btn-primary`,
+  postButton: `${LEGACY_POST_BUTTON_SELECTOR}, ${NATIVE_COMPOSE_SELECTOR} button[data-slot="xds-button"].bg-btn-primary`,
   tweetTextarea: '[data-testid="tweetTextarea_${n}"]',
   textSpan: '[data-text="true"]',
   fallbackEditor: '.DraftEditor-root [data-text="true"]',
   quoteTweetLink: '[data-testid="quoteTweet"] a[role="link"][href*="/status/"]',
 };
+
+/** Resolve custom selectors, treating the saved legacy post-button default as a default. */
+function resolveSelectors(custom) {
+  const resolved = { ...DEFAULT_SELECTORS, ...custom };
+  if (resolved.postButton === LEGACY_POST_BUTTON_SELECTOR) resolved.postButton = DEFAULT_SELECTORS.postButton;
+  return resolved;
+}
 
 // Icon outlines in a 24x24 box, filled with the current text color.
 const ICON_PATHS = {

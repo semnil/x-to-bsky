@@ -57,7 +57,7 @@
     if ("includeQuoteUrl" in values) includeQuoteUrl = !!values.includeQuoteUrl;
     if ("postReplies" in values) postReplies = !!values.postReplies;
     if ("customSelectors" in values) {
-      selectors = values.customSelectors ? { ...DEFAULT_SELECTORS, ...values.customSelectors } : { ...DEFAULT_SELECTORS };
+      selectors = resolveSelectors(values.customSelectors);
       removeBadges();
     }
     if ("crosspostEnabled" in values || "bskyHandle" in values || "customSelectors" in values) {
@@ -115,20 +115,21 @@
   /**
    * Walk up from an element to find the nearest compose container.
    */
-  function findComposeContainer(el) {
-    const form = el.matches(NATIVE_EDITOR_SELECTOR) ? el.closest(NATIVE_COMPOSE_SELECTOR) : null;
-    if (form) {
+  function findComposeContainer(el, root) {
+    if (root !== document) {
+      const editors = [];
+      for (let index = 0, editor; (editor = getTextareaEl(index, root)); index++) editors.push(editor);
       let container = el;
-      while (container.parentElement && container !== form) {
+      while (container.parentElement && container !== root) {
         const parent = container.parentElement;
-        if (parent.querySelectorAll(NATIVE_EDITOR_SELECTOR).length > 1) break;
+        if (editors.some((editor) => editor !== el && parent.contains(editor))) break;
         container = parent;
       }
       return container;
     }
     let container = el;
     for (let i = 0; i < PARENT_WALK_DEPTH; i++) {
-      if (!container.parentElement || container.parentElement === document.body) break;
+      if (container === root || !container.parentElement || container.parentElement === document.body) break;
       container = container.parentElement;
     }
     return container;
@@ -138,7 +139,7 @@
 
   /** Find an indexed editor in the clicked native form or in the legacy compose. */
   function getTextareaEl(index, root = document) {
-    if (root !== document && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
+    if (root !== document && root.matches(NATIVE_COMPOSE_SELECTOR) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
       return root.querySelectorAll(NATIVE_EDITOR_SELECTOR)[index] || null;
     }
     if (!selectors.tweetTextarea.includes("${n}")) {
@@ -259,7 +260,7 @@
     const textarea = getTextareaEl(index, root);
     if (!textarea) return [];
 
-    const container = findComposeContainer(textarea);
+    const container = findComposeContainer(textarea, root);
     const imgs = container.querySelectorAll("img");
     const results = [];
 
@@ -295,7 +296,7 @@
     const textarea = getTextareaEl(0, root);
     if (!textarea) return null;
 
-    const container = findComposeContainer(textarea);
+    const container = findComposeContainer(textarea, root);
     const links = container.querySelectorAll('a[href*="/status/"]');
     for (const a of links) {
       const m = a.href.match(STATUS_URL_RE);
@@ -318,8 +319,10 @@
     const textarea = getTextareaEl(0, root);
     const dialog = textarea ? textarea.closest('[role="dialog"]') : null;
     if (dialog) {
-      if (dialog.querySelector(selectors.quoteTweetLink)) return false;
-      return !!dialog.querySelector(REPLY_TWEET_SELECTOR);
+      // Dialog-level context may sit above the form; ignore context inside other forms.
+      const belongsToCompose = (el) => root === document || !el.closest("form") || el.closest("form") === root;
+      if ([...dialog.querySelectorAll(selectors.quoteTweetLink)].some(belongsToCompose)) return false;
+      return [...dialog.querySelectorAll(REPLY_TWEET_SELECTOR)].some(belongsToCompose);
     }
     return STATUS_PAGE_RE.test(location.pathname);
   }
@@ -348,7 +351,8 @@
     if (posts.length === 0) {
       const editors = [];
       for (const el of root.querySelectorAll(selectors.fallbackEditor)) {
-        const editor = el.closest(DRAFT_EDITOR_SELECTOR) || el;
+        const enclosing = el.closest(DRAFT_EDITOR_SELECTOR);
+        const editor = enclosing && root.contains(enclosing) ? enclosing : el;
         if (!editors.includes(editor)) editors.push(editor);
       }
       const text = editors
@@ -428,7 +432,7 @@
 
     const target = event.target.closest(selectors.postButton);
     if (!target || target.matches(':disabled, [aria-disabled="true"]')) return;
-    const root = target.closest(NATIVE_COMPOSE_SELECTOR) || document;
+    const root = target.closest("form") || document;
 
     // Guard: extension context may be invalidated after extension reload
     if (!chrome.runtime?.id) {
@@ -473,6 +477,7 @@
   // ─── Badge Injection ────────────────────────────────────
 
   function injectBadge(button) {
+    if (!button.classList.contains("xtobsky-post-button")) button.classList.add("xtobsky-post-button");
     if (button.querySelector(".xtobsky-badge")) return;
 
     const badge = document.createElement("span");
@@ -480,7 +485,6 @@
     badge.appendChild(createIcon("butterfly"));
     badge.title = translate(i18n, "badgeTitle");
 
-    button.classList.add("xtobsky-post-button");
     button.appendChild(badge);
   }
 
@@ -498,7 +502,14 @@
       removeBadges();
       return;
     }
-    document.querySelectorAll(selectors.postButton).forEach(injectBadge);
+    const buttons = new Set(document.querySelectorAll(selectors.postButton));
+    document.querySelectorAll(".xtobsky-badge").forEach((badge) => {
+      if (!buttons.has(badge.parentElement)) badge.remove();
+    });
+    document.querySelectorAll(".xtobsky-post-button").forEach((button) => {
+      if (!buttons.has(button)) button.classList.remove("xtobsky-post-button");
+    });
+    buttons.forEach(injectBadge);
     const ground = getComputedStyle(document.body).backgroundColor;
     document.querySelectorAll(".xtobsky-badge").forEach((badge) => {
       if (badge.style.getPropertyValue("--xtobsky-ground") !== ground) {
@@ -520,5 +531,10 @@
     });
   });
 
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class", "id", "data-testid", "data-slot", "aria-multiline", "aria-autocomplete"],
+  });
 })();
