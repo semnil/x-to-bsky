@@ -13,6 +13,8 @@
   const STATUS_PAGE_RE = /\/status\/\d+/;
   // The path of a post on X, as the quoted post's `permalink` in the quote composer's history entry gives it
   const POST_PATH_RE = /^\/\w+\/status\/\d+$/;
+  // The quoted post's card in the quote dialog of the current X web client, which has no link
+  const QUOTED_CARD_SELECTOR = '[data-testid="attachments"] [data-testid="User-Name"]';
   const REPLY_TWEET_SELECTOR = '[data-testid="tweet"]';
   // The pages X opens for a share link (x.com/intent/post?text=…&url=…&via=…) and composes on
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
@@ -293,9 +295,13 @@
       if (match) return match[0];
     }
 
-    // The current X web client renders the quoted post without a link, and keeps it in the history entry
-    const quoted = quotedStatusUrl();
-    if (quoted) return quoted;
+    // The current X web client shows the quoted post's card in its quote dialog without a link, and keeps the post in
+    // the history entry. The entry is taken only for a compose in a dialog that shows that card
+    if (root !== document && root.closest('[role="dialog"]') &&
+        [...root.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
+      const quoted = quotedStatusUrl();
+      if (quoted) return quoted;
+    }
 
     // Fallback: look for any status link near the compose area
     const textarea = editors[0];

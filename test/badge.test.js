@@ -779,9 +779,10 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
 ${TEXTAREA}${attachments}
 <div data-testid="toolBar"><button data-testid="tweetButton" type="button">Post</button></div>
 </div></div>`;
-  const QUOTE_DIALOG = dialog(`<div data-testid="attachments"><div><div data-testid="Tweet-User-Avatar"></div>
+  const QUOTED_CARD = `<div data-testid="attachments"><div><div data-testid="Tweet-User-Avatar"></div>
 <div data-testid="User-Name"><span>Someone</span><span>@someone</span><div><time datetime="2026-11-28T01:26:01.000Z">22h</time></div></div>
-<div data-testid="tweetText"><span>quoted</span></div></div></div>`);
+<div data-testid="tweetText"><span>quoted</span></div></div></div>`;
+  const QUOTE_DIALOG = dialog(QUOTED_CARD);
   const quoteEntry = (quotedStatus) => ({ key: "abc123", state: { quotedStatus, fromApp: true, previousPath: "/home" } });
   const QUOTED = { permalink: "/someone/status/2126487744616755264", id_str: "2126487744616755264", user: { screen_name: "someone" } };
 
@@ -808,5 +809,30 @@ ${TEXTAREA}${attachments}
     expect(replied.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
     const newPost = await sent("/compose/post", dialog(), { includeQuoteUrl: true }, { key: "abc123", state: { fromApp: true, previousPath: "/home" } });
     expect(newPost.thread).toEqual([{ text: "Title https://youtu.be/abc via @YouTube", images: [] }]);
+  }, 30000);
+
+  it("takes the quoted post from the history entry only for a compose in a dialog that shows the quoted post's card", async () => {
+    const quoteUrl = async (compose) => (await sent("/compose/post", compose, { includeQuoteUrl: true }, quoteEntry(QUOTED))).thread[0].quoteUrl;
+    expect(await quoteUrl(TEXTAREA)).toBeUndefined();
+    expect(await quoteUrl(TEXTAREA + QUOTED_CARD)).toBeUndefined();
+    expect(await quoteUrl(`<form>${TEXTAREA}${QUOTED_CARD}<button data-testid="tweetButton" type="button">Post</button></form>`)).toBeUndefined();
+    expect(await quoteUrl(dialog())).toBeUndefined();
+    expect(await quoteUrl(dialog(`<div data-testid="attachments"><img alt=""></div>`))).toBeUndefined();
+    // Two composes in one dialog: only the one that shows the card takes the entry
+    const form = (card) => `<form>${TEXTAREA}${card}<button data-testid="tweetButton" type="button">Post</button></form>`;
+    const sentFrom = async (index) => {
+      await openCompose("/compose/post", `<div role="dialog" aria-modal="true">${form(QUOTED_CARD)}${form("")}</div>`, { includeQuoteUrl: true }, false, quoteEntry(QUOTED));
+      return evaluate(`(async () => {
+        document.querySelectorAll('[data-testid="tweetButton"]')[${index}].click();
+        for (let i = 0; i < 100; i++) {
+          const msg = __sent.find((m) => m.type === "POST_TO_BSKY");
+          if (msg) return msg;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return null;
+      })()`);
+    };
+    expect((await sentFrom(0)).thread[0].quoteUrl).toBe("https://x.com/someone/status/2126487744616755264");
+    expect((await sentFrom(1)).thread[0].quoteUrl).toBeUndefined();
   }, 30000);
 });
