@@ -21,8 +21,13 @@
   const SHARE_PAGE_RE = /^\/(intent\/(post|tweet)|compose\/post)\/?$/;
   // The largest post id the new X web client's compose page takes as in_reply_to (2^63 - 1)
   const MAX_POST_ID = 9223372036854775807n;
-  // The new X web client's compose page, where it also opens its edit dialog (/compose/post?edit_tweet_id=…)
+  // The new X web client's compose page, where it also opens its edit dialog (/compose/post?edit_tweet_id=…) and a
+  // scheduled post (/compose/post?scheduled_tweet_id=…)
   const COMPOSE_PAGE_RE = /^\/compose\/post\/?$/;
+  // The icon of the new X web client's scheduled-time button in a compose, also held by its toolbar's schedule button
+  const SCHEDULE_ICON_SELECTOR = '[data-icon="icon-calendar-schedule"]';
+  // The earlier X web client's scheduled-time button in a compose ("Will send on …"; measured 2026-11-29)
+  const SCHEDULED_INDICATOR_SELECTOR = '[data-testid="scheduledTweetIndicator"]';
   const DRAFT_EDITOR_SELECTOR = ".DraftEditor-root";
 
   let enabled = true;
@@ -384,6 +389,22 @@
   }
 
   /**
+   * Whether the post is scheduled, which X sends later. The earlier X web client shows its scheduled-time button
+   * (SCHEDULED_INDICATOR_SELECTOR) in the clicked compose. The new X web client reopens a scheduled post at
+   * /compose/post with `scheduled_tweet_id` (whatever its value), or shows its scheduled-time button in the clicked
+   * compose: a button without an aria-label that holds the schedule icon (the toolbar's schedule button holds the same
+   * icon and has an aria-label).
+   */
+  function isScheduledContext(root) {
+    if (COMPOSE_PAGE_RE.test(location.pathname) && new URLSearchParams(location.search).has("scheduled_tweet_id")) return true;
+    if ([...root.querySelectorAll(SCHEDULED_INDICATOR_SELECTOR)].some((el) => composeRoot(el) === root)) return true;
+    return [...root.querySelectorAll(SCHEDULE_ICON_SELECTOR)].some((icon) => {
+      const button = icon.closest("button");
+      return button !== null && !button.hasAttribute("aria-label") && composeRoot(button) === root;
+    });
+  }
+
+  /**
    * Detect whether the active compose is a reply to an existing post.
    * - Address: the new X web client opens its reply composer at /compose/post?in_reply_to=<post id>, and an X
    *   share link takes in_reply_to too (x.com/intent/post?in_reply_to=…). That client renders no [data-testid="tweet"]
@@ -524,6 +545,9 @@
 
     // Skip edits of existing posts: Bluesky has no edit, and a new post would repeat the one already sent
     if (isEditContext()) return;
+
+    // Skip scheduled posts: X sends them later, and Bluesky would get them now
+    if (isScheduledContext(root)) return;
 
     // Skip replies to existing posts unless the user opted in
     if (!postReplies && isReplyContext(root, target)) return;

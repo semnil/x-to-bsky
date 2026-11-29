@@ -869,6 +869,41 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(await nativeThread(['Edited'])).toEqual(sends ? [[{text: 'Edited', images: []}]] : []);
   }, 30000);
 
+  // A scheduled post in the new X web client (read from its scripts on 2026-11-29): the compose shows a scheduled-time
+  // button without an aria-label that holds the schedule icon, while the toolbar's schedule button holds the same icon
+  // with an aria-label; /compose/post?scheduled_tweet_id=… reopens a scheduled post
+  const SCHEDULE_ICON = '<svg data-icon="icon-calendar-schedule" aria-hidden="true"></svg>';
+  const SCHEDULED_TIME = '<button data-slot="xds-button" type="button">' + SCHEDULE_ICON + '<span>Will send on Sun, Nov 30, 2026 at 9:00 AM</span></button>';
+  const SCHEDULE_TOOLBAR = '<button data-slot="xds-button" aria-label="Schedule post" type="button">' + SCHEDULE_ICON + '</button>';
+  const withScheduledTime = (form) => form.replace('<textarea', SCHEDULED_TIME + '<textarea');
+  const withScheduleToolbar = (form) => form.replace('</form>', SCHEDULE_TOOLBAR + '</form>');
+
+  it.each([
+    {name: 'scheduled time in the form', address: '/compose/post', compose: '<div role="dialog">' + withScheduleToolbar(withScheduledTime(NATIVE_FORM)) + '</div>', sends: false},
+    {name: 'scheduled time in the thread\'s first post', address: '/compose/post', compose: '<div role="dialog"><div>' + withScheduledTime(NATIVE_FORM_WITHOUT_POST) + NATIVE_FORM + '</div></div>', sends: false},
+    {name: 'scheduled time in the home compose', address: '/home', compose: withScheduledTime(NATIVE_FORM), sends: false},
+    {name: 'reopened scheduled post', address: '/compose/post?scheduled_tweet_id=1234567890123456789', compose: '<div role="dialog">' + NATIVE_FORM + '</div>', sends: false},
+    {name: 'reopened scheduled post without a value', address: '/compose/post?scheduled_tweet_id=', compose: '<div role="dialog">' + NATIVE_FORM + '</div>', sends: false},
+    {name: 'toolbar schedule button only', address: '/compose/post', compose: '<div role="dialog">' + withScheduleToolbar(NATIVE_FORM) + '</div>', sends: true},
+    {name: 'scheduled time in another compose', address: '/home', compose: withScheduledTime(NATIVE_FORM_WITHOUT_POST) + NATIVE_FORM, sends: true},
+    {name: 'scheduled_tweet_id on another page', address: '/home?scheduled_tweet_id=1', compose: NATIVE_FORM, sends: true},
+  ])("sends no scheduled post of the new client ($name)", async ({address, compose, sends}) => {
+    await openCompose(address, compose, {}, false);
+    const texts = [...compose.matchAll(/<textarea/g)].map((_, i) => 'Post ' + i);
+    const sent = await nativeThread(texts);
+    expect(sent.length).toBe(sends ? 1 : 0);
+  }, 30000);
+
+  // A scheduled post in the earlier X web client (measured 2026-11-29): the inline compose keeps its post button
+  // (tweetButtonInline, labelled "Schedule") and shows button[data-testid="scheduledTweetIndicator"] by the editor
+  it("sends no scheduled post of the earlier client", async () => {
+    const indicator = '<button data-testid="scheduledTweetIndicator" type="button">Will send on Sun, Nov 29, 2026 at 6:19 PM</button>';
+    expect(await sent("/home", indicator + TEXTAREA)).toBeNull();
+    expect((await sent("/home", TEXTAREA))?.thread.map((p) => p.text)).toEqual(["Title https://youtu.be/abc via @YouTube"]);
+    // An indicator in another compose (a dialog) does not count for the inline compose
+    expect((await sent("/home", '<div role="dialog">' + indicator + '</div>' + TEXTAREA))?.thread.length).toBe(1);
+  }, 30000);
+
   // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">
