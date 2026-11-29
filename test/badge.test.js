@@ -815,18 +815,21 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   const svgImage = (alt) => '<img alt="' + alt + '" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/></svg>') + '">';
   const withImage = (form, alt) => form.replace('</form>', svgImage(alt) + '</form>');
 
-  /** Fill the native forms' textareas with `texts`, click the enabled post button and return the recorded threads. */
-  async function nativeThread(texts) {
+  /**
+   * Fill the native forms' textareas with `texts`, click the enabled post button at `button` (0: the first), and return
+   * the recorded threads, each post as its text, its images' alt and, when it has one, its quoted post's URL.
+   */
+  async function nativeThread(texts, button = 0) {
     return evaluate(`(async () => {
       await Promise.all([...document.images].map(img => img.decode()));
       const texts = ${JSON.stringify(texts)};
       document.querySelectorAll('form textarea').forEach((textarea, i) => { textarea.value = texts[i]; });
-      const button = document.querySelector(${JSON.stringify(NATIVE_POST)});
+      const button = document.querySelectorAll(${JSON.stringify(NATIVE_POST)})[${button}];
       button.disabled = false;
       button.click();
       await __settle();
       for (let i = 0; i < 50 && !__sent.some(m => m.type === 'POST_TO_BSKY'); i++) await new Promise(r => setTimeout(r, 20));
-      return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => ({text: p.text, images: p.images.map(img => img.alt)})));
+      return __sent.filter(m => m.type === 'POST_TO_BSKY').map(m => m.thread.map(p => ({text: p.text, images: p.images.map(img => img.alt), ...(p.quoteUrl ? {quoteUrl: p.quoteUrl} : {})})));
     })()`);
   }
 
@@ -852,6 +855,21 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
   it("keeps native forms outside a dialog apart", async () => {
     await openCompose('/home', NATIVE_FORM_WITHOUT_POST + NATIVE_FORM, {}, false);
     expect(await nativeThread(['Other', 'Clicked'])).toEqual([[{text: 'Clicked', images: []}]]);
+  }, 30000);
+
+  it.each([0, 1])("keeps native forms that each hold a post button apart in one dialog (button=%s)", async (button) => {
+    await openCompose('/compose/post', '<div role="dialog"><div>' + NATIVE_FORM + NATIVE_FORM + '</div></div>', {}, false);
+    expect(await nativeThread(['A', 'B'], button)).toEqual([[{text: button ? 'B' : 'A', images: []}]]);
+  }, 30000);
+
+  it("reads a reply source or a scheduled time only in the clicked form when native forms each hold a post button", async () => {
+    const source = '<div data-testid="tweet">Reply source</div>';
+    const scheduled = '<button data-slot="xds-button" type="button"><svg data-icon="icon-calendar-schedule"></svg><span>Will send on …</span></button>';
+    for (const marker of [source, scheduled]) {
+      const other = NATIVE_FORM.replace('</form>', marker + '</form>');
+      await openCompose('/compose/post', '<div role="dialog"><div>' + other + NATIVE_FORM + '</div></div>', {}, false);
+      expect(await nativeThread(['Other', 'Clicked'], 1)).toEqual([[{text: 'Clicked', images: []}]]);
+    }
   }, 30000);
 
   // The edit dialog of the new X web client (read from its scripts on 2026-11-29): /compose/post with edit_tweet_id,

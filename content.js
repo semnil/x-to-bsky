@@ -128,23 +128,35 @@
 
   /**
    * Return the nearest independently composed form or dialog, or the inline page. The new X web client draws each post
-   * of a thread in a native compose form of its own, all in the compose dialog, with the post button in the focused
-   * post's form only; such a form in a dialog belongs to that dialog, which is then the thread's compose.
+   * of a thread in a native compose form of its own, all in the compose dialog, with the post button ("Post all") in
+   * the focused post's form only. A native compose form in a thread dialog (isThreadDialog) belongs to that dialog,
+   * which is then the thread's compose; native compose forms that each hold a post button stay apart.
    */
   function composeRoot(el) {
     const owner = el.closest('form, [role="dialog"]');
     if (owner?.matches(NATIVE_COMPOSE_SELECTOR)) {
       const dialog = owner.parentElement?.closest('[role="dialog"]');
-      if (dialog) return dialog;
+      if (dialog && isThreadDialog(dialog)) return dialog;
     }
     return owner || document;
   }
 
-  /** Whether `root` is a native compose form, or a dialog that holds native compose forms of its own. */
+  /**
+   * Whether `dialog` holds a thread of the new X web client: two or more native compose forms whose nearest dialog it
+   * is, and one post button among them.
+   */
+  function isThreadDialog(dialog) {
+    const forms = [...dialog.querySelectorAll(NATIVE_COMPOSE_SELECTOR)]
+      .filter((form) => form.parentElement?.closest('[role="dialog"]') === dialog);
+    if (forms.length < 2) return false;
+    const buttons = forms.flatMap((form) => [...form.querySelectorAll(selectors.postButton)].filter((button) => button.closest("form") === form));
+    return buttons.length === 1;
+  }
+
+  /** Whether `root` is a native compose form, or a dialog that holds a thread of the new X web client. */
   function isNativeCompose(root) {
     if (root === document) return false;
-    return root.matches(NATIVE_COMPOSE_SELECTOR) ||
-      [...root.querySelectorAll(NATIVE_COMPOSE_SELECTOR)].some((form) => composeRoot(form) === root);
+    return root.matches(NATIVE_COMPOSE_SELECTOR) || (root.matches('[role="dialog"]') && isThreadDialog(root));
   }
 
   /** Find editors once, without duplicates, in document order within the clicked compose. */
