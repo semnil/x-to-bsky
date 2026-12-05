@@ -731,6 +731,34 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(thread[0].images.map(img => img.alt)).toEqual(['Own']);
   }, 30000);
 
+  it("sends a small attachment shown from a blob: URL, and still skips a small image that is not", async () => {
+    // X shows a file the user attaches from a blob: URL; a 333x72 screenshot was dropped as an icon before
+    const markup = '<section><textarea data-testid="tweetTextarea_0">Small</textarea><div data-testid="attachments"></div></section><button data-testid="tweetButton" type="button">Post</button>';
+    await openCompose('/home', markup, {}, false);
+    const images = await evaluate(`(async () => {
+      const add = async (alt, src) => {
+        const img = document.createElement('img');
+        img.alt = alt;
+        img.src = src;
+        document.querySelector('[data-testid="attachments"]').append(img);
+        await img.decode();
+      };
+      const canvas = document.createElement('canvas');
+      canvas.width = 333;
+      canvas.height = 72;
+      canvas.getContext('2d').fillRect(0, 0, 333, 72);
+      const file = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const svg = (w, h) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><rect width="' + w + '" height="' + h + '"/></svg>');
+      await add('Attached', URL.createObjectURL(file));
+      await add('Icon', svg(72, 72));
+      await add('Banner', svg(333, 72));
+      document.querySelector('[data-testid="tweetButton"]').click();
+      await __settle();
+      return __sent.find(m => m.type === 'POST_TO_BSKY')?.thread.map(p => p.images.map(img => [img.alt, img.width, img.height]));
+    })()`);
+    expect(images).toEqual([[['Attached', 333, 72]]]);
+  }, 30000);
+
   it.each([0, 1])("isolates legacy dialog replies from the inline draft (button=%s)", async (index) => {
     const row = (text) => '<textarea data-testid="tweetTextarea_0">' + text + '</textarea><button data-testid="tweetButton" type="button">Post</button>';
     await openCompose('/home', row('Inline') + '<div role="dialog"><div data-testid="tweet">Source</div>' + row('Reply') + '</div>', {}, false);
