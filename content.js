@@ -7,7 +7,7 @@
   "use strict";
 
   const TOAST_DURATION = 4000;
-  const MIN_IMAGE_PX = 80;       // skip images smaller than this (icons, emoji)
+  const MIN_IMAGE_PX = 80;       // skip images smaller than this (icons, emoji), unless shown from a blob: URL
   const PARENT_WALK_DEPTH = 10;  // levels to walk up from textarea to find compose block
   const STATUS_URL_RE = /https?:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+/;
   const STATUS_PAGE_RE = /\/status\/\d+/;
@@ -302,8 +302,8 @@
 
   /**
    * Synchronously extract attached images for a given compose index.
-   * Walks up from the textarea to find nearby <img> elements,
-   * filtering out avatars and icons by size.
+   * Walks up from the textarea to find nearby <img> elements, filtering out avatars, and icons by size. An image
+   * shown from a blob: URL, as X shows a file the user attaches, is taken whatever its size.
    */
   function extractImagesAt(index, root, editors) {
     const textarea = editors[index];
@@ -314,7 +314,8 @@
     const results = [];
 
     for (const img of imgs) {
-      if (img.naturalWidth < MIN_IMAGE_PX || img.naturalHeight < MIN_IMAGE_PX) continue;
+      const attached = img.src.startsWith("blob:");
+      if (!attached && (img.naturalWidth < MIN_IMAGE_PX || img.naturalHeight < MIN_IMAGE_PX)) continue;
       if (img.closest('[data-testid*="avatar" i], .x-avatar')) continue;
 
       const captured = captureImageToBase64(img);
