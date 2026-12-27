@@ -42,7 +42,7 @@
   const i18n = {
     ja: {
       reloadPage: "Bluesky: ページを再読み込みしてください",
-      noText: "Bluesky: テキストが見つかりません (セレクタの不一致?)",
+      noText: "Bluesky: 投稿のテキストが見つかりません。設定画面でセレクターを確認してください。",
       extensionError: "Bluesky: 拡張のエラー",
       posted: "Bluesky: 投稿しました",
       postedThread: "Bluesky: スレッドを投稿しました ({count} 件)",
@@ -51,7 +51,7 @@
     },
     en: {
       reloadPage: "Bluesky: please reload this page",
-      noText: "Bluesky: no text found (selector mismatch?)",
+      noText: "Bluesky: no text found in the post. Check the selectors in the extension settings.",
       extensionError: "Bluesky: extension error",
       posted: "Bluesky: posted",
       postedThread: "Bluesky: posted thread ({count} posts)",
