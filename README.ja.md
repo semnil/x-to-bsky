@@ -12,8 +12,8 @@ X (Twitter) の投稿ボタンをフックし、同じテキスト・画像を B
 - **300 文字超の自動分割**: Bluesky の 300 grapheme 制限を超える場合、自動でスレッド化。長い URL は省略して表示 (リンク先は元の URL のまま)
 - **リッチテキスト**: URL, メンション (@handle → DID 解決), ハッシュタグを自動検出
 - **リンクカード**: URL を含むポストにサムネイル付きリンクカードを自動添付 (OGP メタデータから生成)
-- **日本語/英語**: ブラウザ言語設定で自動切替
-- **DOM セレクタ設定**: X の DOM 変更時にセレクタを手動更新可能
+- **日本語/英語**: ブラウザー言語設定で自動切替
+- **DOM セレクター設定**: X の DOM 変更時にセレクターを手動更新可能
 - **外部依存ゼロ**: npm パッケージ・CDN なし。全コード自作
 
 ## セットアップ
@@ -22,7 +22,7 @@ X (Twitter) の投稿ボタンをフックし、同じテキスト・画像を B
 
 [Chrome Web Store](https://chromewebstore.google.com/detail/x-to-bluesky-crossposter/mbbbnhfamflofopokhphhkinpggkogke) からインストール
 
-> **開発版を使う場合**: `chrome://extensions` → デベロッパーモード ON → 「パッケージ化されていない拡張機能を読み込む」でこのリポジトリのフォルダを指定
+> **開発版を使う場合**: `chrome://extensions` → デベロッパーモード ON → 「パッケージ化されていない拡張機能を読み込む」でこのリポジトリのフォルダーを指定
 
 ### 2. Bluesky App Password を発行
 
@@ -37,7 +37,7 @@ X (Twitter) の投稿ボタンをフックし、同じテキスト・画像を B
 2. Bluesky ハンドルと App Password を入力
 3. 「接続テスト」で確認 → 「保存」
 
-Chrome の同期がオンのとき、投稿オプション・リンクカードのオプション・セレクタは同じアカウントでログインしている他の Chrome にも反映される。ハンドルと App Password は反映されないため Chrome ごとに入力し、Chrome ごとに別の Bluesky アカウントを使える。
+Chrome の同期がオンのとき、投稿オプション・リンクカードのオプション・セレクターは同じアカウントでログインしている他の Chrome にも反映される。ハンドルと App Password は反映されないため Chrome ごとに入力し、Chrome ごとに別の Bluesky アカウントを使える。
 
 ### 4. 使う
 
@@ -55,8 +55,8 @@ Chrome の同期がオンのとき、投稿オプション・リンクカード�
   → content.js → トースト通知
 ```
 
-- content.js: x.com の click イベントを capture phase でリッスンし、投稿ボタンのクリック時にテキスト・画像を同期的に抽出
-- background.js: AT Protocol で Bluesky に認証・投稿。facets (URL, メンション, ハッシュタグ) を自動構築
+- `content.js` は、クリックが対象の要素に届く前の段階 (キャプチャーフェーズ) で、x.com 上のクリックを検出する。投稿ボタンが押されると、その場で本文と画像を読み取る。
+- `background.js` は AT Protocol を使って Bluesky で認証し、投稿する。本文のどの範囲が URL、メンション、ハッシュタグかを示す情報 (facets) を付ける。
 
 ## ビルド
 
@@ -72,12 +72,12 @@ chmod +x build.sh
 x-to-bsky/
 ├── manifest.json        # Manifest V3 設定
 ├── background.js        # Service worker (Bluesky API)
-├── shared.js            # 共有定数 (DOM セレクタ)
+├── shared.js            # 共有定数 (DOM セレクター)
 ├── settings.js          # 設定の保存先
 ├── content.js           # x.com コンテンツスクリプト
 ├── content.css          # トースト・バッジスタイル
 ├── popup.html/js        # ツールバーポップアップ (トグル)
-├── options.html/js      # 設定画面 (認証・セレクタ)
+├── options.html/js      # 設定画面 (認証・セレクター)
 ├── icons/               # 拡張アイコン
 ├── build.sh             # zip パッケージング
 └── README.md

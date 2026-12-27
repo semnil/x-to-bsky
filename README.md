@@ -55,8 +55,8 @@ With Chrome sync on, the post options, the link card options and the selectors a
   → content.js → toast notification
 ```
 
-- content.js: listens to click events on x.com in the capture phase, and extracts the text and images synchronously when the post button is clicked
-- background.js: authenticates and posts to Bluesky over the AT Protocol. Builds the facets (URLs, mentions, hashtags) automatically
+- `content.js` listens for clicks on x.com during the capture phase. When the user clicks the post button, it reads the text and images synchronously.
+- `background.js` authenticates with Bluesky and publishes the post using the AT Protocol. It marks URLs, mentions and hashtags in the text with metadata called facets.
 
 ## Build
 
