@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 
-// background.js runs with a stubbed `chrome` (the credentials in chrome.storage.local) and a stubbed
+// background.js refreshes the cached session while the stored handle and App Password stay the same, logs in
+// again once either changes, and shares an authentication in flight only with calls for the same credentials.
+// It runs with a stubbed `chrome` (the credentials in chrome.storage.local) and a stubbed
 // `fetch` standing in for bsky.social: createSession logs in as the identifier it is given (and refuses
 // the password "wrong"), refreshSession answers a refresh token it issued with that account's session
 // again, and createRecord records the repo and the token a post was made with. While `held` is set, an

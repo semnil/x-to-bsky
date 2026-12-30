@@ -39,11 +39,14 @@
   vertical-align: -0.125em;
 }
 
+/* A post button with a badge: the badge is positioned on it and shows outside its edge. */
 .xtobsky-post-button {
   position: relative;
   overflow: visible !important;
 }
 
+/* A disc over the button's top-right corner, filled with the page's background color: syncBadges() in content.js
+   sets --xtobsky-ground. The badge is inside the button, so it takes the opacity X gives a disabled button. */
 .xtobsky-badge {
   position: absolute;
   top: -8px;

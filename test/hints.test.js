@@ -4,7 +4,7 @@ import fs from "node:fs";
 // Every element of class "hint" on the extension pages gets a font size and a color declared in the
 // page itself (its <style> rules or a style attribute), the same for all of them, rather than
 // inheriting the page's text style. The thumbnail hint, in the row options.js dims while link cards
-// are off, keeps 3:1 on the page background.
+// are off, keeps 3:1 on the page background. All of it is read from the markup, without a browser.
 
 const PAGES = ["popup.html", "options.html"];
 const VOID = new Set(["br", "hr", "img", "input", "link", "meta"]);

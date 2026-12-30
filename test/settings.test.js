@@ -2,8 +2,9 @@ import { describe, it, expect, beforeAll } from "vitest";
 import fs from "node:fs";
 import { createStorage, QUOTA_MESSAGE } from "./storage-stub.js";
 
-// settings.js run against the storage stand-in (test/storage-stub.js), with Node's own Web Locks
-// standing in for Chrome's.
+// The reads, the writes, the move into sync, the changes content.js takes and the link card condition of
+// settings.js, run against the storage stand-in (test/storage-stub.js), with Node's own Web Locks
+// standing in for Chrome's; and no other script of the extension calling a chrome.storage area itself.
 
 /** Everything an earlier version kept in chrome.storage.local. */
 const EARLIER = {

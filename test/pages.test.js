@@ -3,7 +3,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { createStorage, QUOTA_MESSAGE } from "./storage-stub.js";
 
-// popup.html and options.html run their scripts (the <script src> they load, in order) in a context
+// Where popup.html and options.html store the settings, the link card toggle without the permission, refused
+// writes, settings changed elsewhere while a page is open, and the selector fields: the defaults they show and
+// the custom values they save.
+// The pages run their scripts (the <script src> they load, in order) in a context
 // with a stand-in DOM whose elements are made on first lookup, the storage stand-in
 // (test/storage-stub.js), a stubbed chrome.permissions, and Node's own Web Locks.
 

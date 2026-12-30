@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import vm from "node:vm";
 
+// popup.html, options.html and content.js use only messages that exist in Japanese and English, the pages show
+// Japanese only as the fallback of translated elements, every error code thrown in background.js has a message, and
+// the manifest falls back to the language the pages fall back to.
+
 const JAPANESE = /[\u3040-\u30ff\u3400-\u9fff]/;
 const PAGES = [
   { html: "popup.html", script: "popup.js" },

@@ -9,6 +9,19 @@ import { pathToFileURL } from "node:url";
 // for X's compose toolbar with the extension APIs stubbed (see stub()).
 // Chrome is taken from CHROME_PATH or the platform's usual install path; without one, the cases are
 // skipped under a name that says so.
+//
+// - The badge on a stand-in post button: it is filled with the page's background color and follows it, and it
+//   follows each setting's changes in the storage area the setting is kept in, including changes that arrive while
+//   the first read is out and the removal of a copy left in local.
+// - The post content.js sends, on pages served at https://x.com through the DevTools Fetch domain: the share page,
+//   the lines of the DraftJS fallback, and the quoted post's URL, from a quoted post's link and from the history entry
+//   of the earlier client's quote composer, whose quoted post has no link.
+// - On the same pages, with composes of the new client made from a sanitized native form
+//   (test/fixtures/native-compose.html) and composes of the earlier client: post button selection, live textarea
+//   values, form and image isolation, avatar exclusion, small attachments shown from a blob: URL, disabled controls,
+//   reply settings, the reply modal's in_reply_to address, the new client's thread forms, edit dialog and scheduled
+//   posts, the earlier client's scheduled posts, custom selectors, saved legacy defaults, badge clipping and class
+//   restoration, and the removal of badges from buttons that no longer match.
 
 const CHROME_PATHS = {
   darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
@@ -800,7 +813,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect((await nativePost(0, 'Reply'))?.thread).toEqual([{text:'Reply',images:[]}]);
   }, 30000);
 
-  // The reply composer of the new X web client (read from its scripts on 2026-11-29): a modal at
+  // The reply composer of the new X web client: a modal at
   // /compose/post?in_reply_to=<post id>, which renders no [data-testid="tweet"] for the post replied to. Its compose
   // page takes in_reply_to as a reply only when it is a decimal post id from 1 to 2^63 - 1.
   it.each([
@@ -837,7 +850,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(messages.map(m => m.thread.map(p => p.text))).toEqual(sends ? [['Reply']] : []);
   }, 30000);
 
-  // The thread composer of the new X web client (read from its scripts on 2026-11-29): each post is a native compose
+  // The thread composer of the new X web client: each post is a native compose
   // form of its own in the compose dialog, and only the focused post's form holds the toolbar, with its media picker
   // and the post button ("Post all"); the other posts' forms hold the post body only
   const NATIVE_THREAD_POST = NATIVE_FORM.slice(0, NATIVE_FORM.indexOf('<div class="after:x-scroll-fade-end')) + '</form>';
@@ -958,7 +971,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(await thread('', '', quote(3))).toBeUndefined();
   }, 30000);
 
-  // The edit dialog of the new X web client (read from its scripts on 2026-11-29): /compose/post with edit_tweet_id,
+  // The edit dialog of the new X web client: /compose/post with edit_tweet_id,
   // taken as an edit whatever its value, with the same editor, form and button as a new post ("Update")
   it.each([
     {address: '/compose/post?edit_tweet_id=1234567890123456789', postReplies: false, sends: false},
@@ -973,7 +986,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(await nativeThread(['Edited'])).toEqual(sends ? [[{text: 'Edited', images: []}]] : []);
   }, 30000);
 
-  // A scheduled post in the new X web client (read from its scripts on 2026-11-29): the compose shows a scheduled-time
+  // A scheduled post in the new X web client: the compose shows a scheduled-time
   // button without an aria-label that holds the schedule icon, while the toolbar's schedule button holds the same icon
   // with an aria-label; /compose/post?scheduled_tweet_id=… reopens a scheduled post
   const SCHEDULE_ICON = '<svg data-icon="icon-calendar-schedule" aria-hidden="true"></svg>';
@@ -998,7 +1011,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect(sent.length).toBe(sends ? 1 : 0);
   }, 30000);
 
-  // A scheduled post in the earlier X web client (measured 2026-11-29): the inline compose keeps its post button
+  // A scheduled post in the earlier X web client: the inline compose keeps its post button
   // (tweetButtonInline, labelled "Schedule") and shows button[data-testid="scheduledTweetIndicator"] by the editor
   it("sends no scheduled post of the earlier client", async () => {
     const indicator = '<button data-testid="scheduledTweetIndicator" type="button">Will send on Sun, Nov 29, 2026 at 6:19 PM</button>';
@@ -1008,7 +1021,7 @@ ${historyState === undefined ? "" : `<script>history.replaceState(${JSON.stringi
     expect((await sent("/home", '<div role="dialog">' + indicator + '</div>' + TEXTAREA))?.thread.length).toBe(1);
   }, 30000);
 
-  // The quote composer of the earlier X web client (measured 2026-11-29): a modal dialog at /compose/post whose
+  // The quote composer of the earlier X web client: a modal dialog at /compose/post whose
   // quoted post has no link and no status id in its markup; the quoted post is in the history entry's state.
   const dialog = (attachments = "") => `<div role="dialog"><div role="dialog" aria-modal="true" aria-labelledby="modal-header">
 <button data-testid="app-bar-close" type="button">Close</button>

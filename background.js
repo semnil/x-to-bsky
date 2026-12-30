@@ -334,7 +334,7 @@ const OGP_FETCH_TIMEOUT = 5000;
 
 /**
  * Fetch YouTube oEmbed metadata for a video URL.
- * Returns { title, thumbnail_url } or null on failure.
+ * Returns { title, author_name, thumbnail_url } or null on failure.
  */
 async function fetchYouTubeOEmbed(videoUrl) {
   try {
@@ -474,6 +474,7 @@ async function hasHostPermission(url) {
  * Uses YouTube oEmbed as a fast path; falls back to generic OGP fetch.
  * Fetches the page and the thumbnail only when the URL passes isPublicHttpUrl and
  * hasHostPermission, without following redirects; skips them otherwise.
+ * Attaches no thumbnail when `includeThumbnail` is false.
  */
 async function buildLinkEmbed(url, accessJwt, includeThumbnail = true) {
   let title = "";
@@ -519,7 +520,7 @@ async function buildLinkEmbed(url, accessJwt, includeThumbnail = true) {
 /**
  * Create a single post on Bluesky.
  * @param {string} text
- * @param {Array} images - [{ base64, mimeType, alt }]
+ * @param {Array} images - [{ base64, mimeType, alt, width, height }]; `width` / `height` go out as the embed's `aspectRatio`
  * @param {object|null} parent - { uri, cid } of parent post (for reply chain)
  * @param {object|null} root - { uri, cid } of root post (for reply chain)
  * @param {object|null} sess - pre-fetched session (avoids redundant auth in threads)
@@ -608,6 +609,9 @@ async function createPost(text, images = [], parent = null, root = null, sess = 
 /**
  * Post a thread to Bluesky.
  * Auto-splits posts exceeding MAX_GRAPHEMES and chains them as replies.
+ * With `removeInvalidMentions` on, the mentions that do not resolve are removed from each post first
+ * (removeUnresolvableMentions), before `quoteUrl` is added and the URLs are shortened. A post this leaves
+ * with no text and no images is dropped, and a thread with no post left fails with `nothingToPost`.
  * @param {Array} thread - [{ text, images, quoteUrl?, share? }]; `quoteUrl` is added on a line of its own after the text.
  *   `share` ({ via, text }) is the X share page that filled in the post: its account's "via @name" at the end of the post
  *   is removed with the mention when the mention does not resolve

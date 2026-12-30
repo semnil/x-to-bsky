@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 
 // Ink / ground pairs read from the stylesheets, held to WCAG 2.1 contrast ratios:
-// 4.5:1 for text, 3:1 for the toggle knob against its track.
+// 4.5:1 for the text of the toast and the options page's buttons, 3:1 for the toggle knob against the ON track.
 
 /** The value of `property` in the rule whose selector is exactly `selector`. */
 function declared(file, selector, property) {
