@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 
+// The UI files contain no emoji, and the icon names they use exist in shared.js.
+
 const UI_FILES = [
   "content.js",
   "content.css",

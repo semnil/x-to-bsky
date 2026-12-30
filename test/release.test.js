@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
+// The structure of the Release and Tag release workflows, and the scripts in tools/ that they run.
+
 const WORKFLOWS = ".github/workflows";
 const release = fs.readFileSync(`${WORKFLOWS}/release.yaml`, "utf8");
 const tagRelease = fs.readFileSync(`${WORKFLOWS}/tag-release.yaml`, "utf8");

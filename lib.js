@@ -204,7 +204,8 @@ function parseFacets(text) {
     });
   }
 
-  // Mention detection: the "@name" tokens of findMentions whose whole name is a valid handle
+  // Mention detection: the "@name" tokens of findMentions whose whole name is a valid handle, so no part of an
+  // X username such as "@alice.test_x" is linked
   // The did field temporarily holds the handle; resolveMentionFacets replaces it with the actual DID
   for (const { handle, start, end } of findMentions(text)) {
     if (!HANDLE_RE.test(handle)) continue;
@@ -252,7 +253,12 @@ function removeMentions(text, mentions) {
 }
 
 // The words X puts around "@name" in the "via @name" it adds at the end of a post shared from another site
-// (an X share link with a `via` account), as [before, after] pairs, for the languages of the X web clients
+// (an X share link with a `via` account, such as YouTube's share button: "Title https://youtu.be/… via @YouTube"),
+// as [before, after] pairs, for the languages of the X web clients. They are X's translations of that phrase:
+// - new client: the value of "via @{screenName}" in
+//   https://abs.twimg.com/x-web/x-web/assets/messages-logged-in-<language>-<hash>.json
+// - earlier client: the message b2e94283 (viaScreenName) in
+//   https://abs.twimg.com/responsive-web/client-web/i18n/<language>.<hash>.js
 const VIA_ATTRIBUTION_FORMS = [
   ["", " által"], // hu (earlier client)
   ["", " aracılığıyla"], // tr, tr (earlier client)
@@ -437,7 +443,7 @@ function buildShortenedUrlFacets(text, urlEntries) {
 // ─── URL Detection ─────────────────────────────────────
 
 /**
- * Extract the first URL from text.
+ * Extract the first URL from text, without trailing punctuation.
  * Returns the URL string or null.
  */
 function extractFirstUrl(text) {
@@ -520,7 +526,8 @@ function isPublicHttpUrl(url) {
 }
 
 // Hosts of the Chrome Web Store. Chrome blocks extension requests to https URLs on these hosts and their
-// subdomains, whatever host permissions the extension holds.
+// subdomains, whatever host permissions the extension holds, while chrome.permissions.contains still reports
+// <all_urls> as covering them.
 const WEB_STORE_HOSTS = ["chrome.google.com", "chromewebstore.google.com"];
 
 /**
@@ -541,7 +548,8 @@ function isWebStoreUrl(url) {
 
 /**
  * Calculate the source rectangle for drawImage when object-fit: cover is applied.
- * Pure function — does not access the DOM.
+ * Pure function — does not access the DOM. A mirror of the calculation in getVisibleRect in content.js, which
+ * crops the captured images.
  * @param {number} nw - naturalWidth
  * @param {number} nh - naturalHeight
  * @param {number} dw - clientWidth (display width)

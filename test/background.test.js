@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 import { createStorage } from "./storage-stub.js";
 
+// The link card fetch destinations, the removal of mentions that do not exist, the move of the settings
+// into sync when background.js starts, and where it reads the settings.
 // background.js runs with a stubbed `chrome` (link cards on, thumbnails on, <all_urls> granted)
 // and a stubbed `fetch` that serves `pages`, and is driven through its onMessage listener. It starts
 // on the settings an earlier version kept in chrome.storage.local.

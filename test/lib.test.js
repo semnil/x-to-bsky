@@ -23,6 +23,8 @@ import {
   isWebStoreUrl,
 } from "../lib.js";
 
+// Unit tests of the pure functions in lib.js.
+
 // Helper: compute UTF-8 byte length of a string
 function utf8ByteLength(str) {
   return new TextEncoder().encode(str).length;

@@ -26,7 +26,7 @@
   const COMPOSE_PAGE_RE = /^\/compose\/post\/?$/;
   // The icon of the new X web client's scheduled-time button in a compose, also held by its toolbar's schedule button
   const SCHEDULE_ICON_SELECTOR = '[data-icon="icon-calendar-schedule"]';
-  // The earlier X web client's scheduled-time button in a compose ("Will send on …"; measured 2026-11-29)
+  // The earlier X web client's scheduled-time button in a compose ("Will send on …")
   const SCHEDULED_INDICATOR_SELECTOR = '[data-testid="scheduledTweetIndicator"]';
   // The media picker of the new X web client's compose toolbar ("Add media"), rendered even when the toolbar folds the
   // button into its menu; a poll choice's image input has no `multiple`
@@ -66,7 +66,7 @@
 
   /**
    * Take `values` (setting key → stored value, undefined where it is not stored) as the settings, and add
-   * or remove the badges where they depend on them.
+   * or remove the badges where they depend on them. This is the one place stored values become the page's state.
    */
   function takeSettings(values) {
     if ("crosspostEnabled" in values) enabled = values.crosspostEnabled !== false;
@@ -91,7 +91,7 @@
     });
   }
 
-  // Load all settings from storage
+  // Load all settings from storage, read directly so the service worker need not start
   readAndTake(SETTING_KEYS);
 
   // Keep state in sync when the settings change from any context (popup, options, or another Chrome
@@ -108,6 +108,10 @@
 
   // ─── Toast ───────────────────────────────────────────────
 
+  /**
+   * Show the result of the Bluesky post: success in blue with the check icon, or an error in red. The messages are
+   * in Japanese or English by UI_LANG (translate), an error of background.js by its code (errorText).
+   */
   function showToast(message, isError = false) {
     const existing = document.getElementById("xtobsky-toast");
     if (existing) existing.remove();
@@ -130,10 +134,12 @@
   // ─── DOM Helpers ─────────────────────────────────────────
 
   /**
-   * Return the nearest independently composed form or dialog, or the inline page. The new X web client draws each post
-   * of a thread in a native compose form of its own, all in the compose dialog, with the post button ("Post all") in
-   * the focused post's form only. A native compose form in a thread dialog (isThreadDialog) belongs to that dialog,
-   * which is then the thread's compose; native compose forms that each hold a toolbar stay apart.
+   * Return the nearest independently composed form or dialog, or the inline page. That form or dialog owns the post
+   * button and the editors in it, whatever selectors find them; an inline post button outside both takes nothing that
+   * is inside a form or a dialog. The new X web client draws each post of a thread in a native compose form of its own,
+   * all in the compose dialog, with the post button ("Post all") in the focused post's form only. A native compose form
+   * in a thread dialog (isThreadDialog) belongs to that dialog, which is then the thread's compose; native compose
+   * forms that each hold a toolbar stay apart.
    */
   function composeRoot(el) {
     const owner = el.closest('form, [role="dialog"]');
@@ -162,7 +168,12 @@
     return root.matches(NATIVE_COMPOSE_SELECTOR) || (root.matches('[role="dialog"]') && isThreadDialog(root));
   }
 
-  /** Find editors once, without duplicates, in document order within the clicked compose. */
+  /**
+   * Find the editors of the clicked compose once each, in document order. With the default textarea selector, a native
+   * compose takes its native textareas, those of every post's form for a thread. Otherwise the selector is looked up with
+   * `${n}` counted up from 0, or once when it has no `${n}`. In a selector list that has branches of both kinds, an editor
+   * that more than one of them finds counts once.
+   */
   function composeEditors(root) {
     const select = (selector) => [...root.querySelectorAll(selector)].filter((el) => composeRoot(el) === root);
     if (isNativeCompose(root) && selectors.tweetTextarea === DEFAULT_SELECTORS.tweetTextarea) {
@@ -250,8 +261,9 @@
   const MAX_IMAGE_DIMENSION = 2048; // downscale large images to limit message size (V07)
 
   /**
-   * Calculate the visible source rectangle when object-fit is applied.
+   * Calculate the visible source rectangle of an image shown with object-fit: cover; the whole image otherwise.
    * Returns { sx, sy, sw, sh } — the portion of the natural image that is visible.
+   * The calculation is a mirror of calcCoverRect in lib.js, which test/lib.test.js tests.
    */
   function getVisibleRect(img) {
     const nw = img.naturalWidth;
@@ -303,7 +315,8 @@
   /**
    * Synchronously extract attached images for a given compose index.
    * Walks up from the textarea to find nearby <img> elements, filtering out avatars, and icons by size. An image
-   * shown from a blob: URL, as X shows a file the user attaches, is taken whatever its size.
+   * shown from a blob: URL, as X shows a file the user attaches (the earlier X web client's
+   * `[data-testid="attachments"]`), is taken whatever its size. `width` / `height` of each are its captured size.
    */
   function extractImagesAt(index, root, editors) {
     const textarea = editors[index];
@@ -331,8 +344,9 @@
   // ─── Quote Tweet URL Extraction ─────────────────────────
 
   /**
-   * Extract the URL of a quoted tweet from the compose area.
-   * Returns the quoted post URL or null.
+   * Extract the URL of a quoted tweet from the compose area: from the configurable quoteTweetLink selector, else from
+   * the history entry for a compose in a dialog that shows the quoted post's card, else from a status link near the
+   * editor. Returns the quoted post URL or null.
    */
   function extractQuoteUrl(root, editors) {
     // The URL goes with the first post: in a thread of the new X web client, look in that post's own form only
@@ -346,8 +360,8 @@
       if (match) return match[0];
     }
 
-    // The earlier X web client shows the quoted post's card in its quote dialog without a link, and keeps the post in
-    // the history entry. The entry is taken only for a compose in a dialog that shows that card
+    // The earlier X web client shows the quoted post's card in its quote dialog without a link or a status id, and keeps
+    // the post in the history entry. The entry is taken only for a compose in a dialog that shows that card
     if (root !== document && root.closest('[role="dialog"]') &&
         [...scope.querySelectorAll(QUOTED_CARD_SELECTOR)].some((el) => composeRoot(el) === root)) {
       const quoted = quotedStatusUrl();
@@ -410,10 +424,10 @@
 
   /**
    * Whether the post is scheduled, which X sends later. The earlier X web client shows its scheduled-time button
-   * (SCHEDULED_INDICATOR_SELECTOR) in the clicked compose. The new X web client reopens a scheduled post at
-   * /compose/post with `scheduled_tweet_id` (whatever its value), or shows its scheduled-time button in the clicked
-   * compose: a button without an aria-label that holds the schedule icon (the toolbar's schedule button holds the same
-   * icon and has an aria-label).
+   * (SCHEDULED_INDICATOR_SELECTOR) in the clicked compose and keeps its post button. The new X web client reopens a
+   * scheduled post at /compose/post with `scheduled_tweet_id` (whatever its value), or, once a time is set, shows its
+   * scheduled-time button in the clicked compose: a button without an aria-label that holds the schedule icon (the
+   * toolbar's schedule button holds the same icon and has an aria-label).
    */
   function isScheduledContext(root) {
     if (COMPOSE_PAGE_RE.test(location.pathname) && new URLSearchParams(location.search).has("scheduled_tweet_id")) return true;
@@ -433,6 +447,7 @@
    *   without a post id there leaves the decision to the checks below.
    * - Modal: a reply modal renders the source tweet above the composer, whereas
    *   a quote modal embeds it as a quoteTweet and a new-post modal has neither.
+   *   The modal is the clicked button's, whichever way the text is extracted.
    * - Inline: an inline composer on a /status/ page is an inline reply
    *   (the home/profile inline composer is not on a /status/ page).
    */
@@ -522,7 +537,8 @@
   // ─── Message Helpers ─────────────────────────────────────
 
   /**
-   * Wake the service worker with a lightweight ping, then send the real message.
+   * Wake the service worker with a lightweight ping, then send the real message,
+   * once: when the ping is answered, or after one second without an answer.
    * Avoids retrying non-idempotent messages (e.g. POST_TO_BSKY) which could
    * cause duplicate posts if the first attempt partially succeeds.
    */
@@ -553,6 +569,7 @@
   function handlePostClick(event) {
     if (!enabled || !configured) return;
 
+    // A click on a disabled post button is ignored
     const target = event.target.closest(selectors.postButton);
     if (!target || target.matches(':disabled, [aria-disabled="true"]')) return;
     const root = composeRoot(target);
@@ -605,6 +622,10 @@
 
   // ─── Badge Injection ────────────────────────────────────
 
+  /**
+   * Add the badge to `button`, unless it has one, and the class that content.css keeps the badge visible with, which
+   * is put back where X has replaced the button's classes.
+   */
   function injectBadge(button) {
     if (!button.classList.contains("xtobsky-post-button")) button.classList.add("xtobsky-post-button");
     if (button.querySelector(".xtobsky-badge")) return;
@@ -623,8 +644,10 @@
   }
 
   /**
-   * Show the badge on every post button while crossposting is active,
-   * and remove all badges otherwise. Each badge is filled with the page's background color.
+   * Show the badge on every post button while crossposting is on and the credentials are set,
+   * and remove all badges otherwise. A button the selectors no longer match loses its badge and its class.
+   * Each badge is filled with the page's background color, read on every call, so the fill follows a theme
+   * change at the next DOM change.
    */
   function syncBadges() {
     if (!enabled || !configured) {

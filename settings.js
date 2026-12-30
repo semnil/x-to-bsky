@@ -6,8 +6,8 @@
   "use strict";
 
   /**
-   * The settings kept in chrome.storage.sync, which Chrome sync carries to the other Chromes the user
-   * is signed in to.
+   * The settings kept in chrome.storage.sync, which Chrome sync, when the user has it on, carries to the
+   * other Chromes signed in to the same account.
    */
   const SYNCED_SETTING_KEYS = Object.freeze([
     "crosspostEnabled",
@@ -28,7 +28,10 @@
   /** The Web Lock taken by the move to sync and by every settings write, so neither lands inside the other. */
   const SETTINGS_LOCK = "xtobsky-settings";
 
-  /** The host permission link cards fetch pages and thumbnails with, requested on the options page. */
+  /**
+   * The host permission link cards fetch pages and thumbnails with. The options page requests it when link
+   * cards are turned on there, and removes it from that Chrome when they are turned off there.
+   */
   const LINK_CARD_PERMISSION = Object.freeze({ origins: ["<all_urls>"] });
 
   /**
@@ -73,8 +76,11 @@
   /**
    * Write `items` under SETTINGS_LOCK: the synced keys to chrome.storage.sync, then removed from
    * chrome.storage.local so no earlier copy is read in their place; the local keys to local. Rejects with
-   * Chrome's error when sync refuses the write (an item over QUOTA_BYTES_PER_ITEM, or a write past
-   * MAX_WRITE_OPERATIONS_PER_MINUTE / _PER_HOUR), and then writes nothing.
+   * Chrome's error when sync refuses the write: an item over QUOTA_BYTES_PER_ITEM (8192 bytes of key and
+   * JSON, which a customSelectors set can reach), or a write past MAX_WRITE_OPERATIONS_PER_MINUTE (120) /
+   * _PER_HOUR (1800). It then writes nothing. The options page shows the error under the selectors or
+   * the toggles, and the popup under its toggle; a failed write of the credentials to local shows under the
+   * credentials.
    */
   function writeSettings(items, storage = chrome.storage, locks = navigator.locks) {
     return locks.request(SETTINGS_LOCK, async () => {

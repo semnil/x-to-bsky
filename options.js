@@ -165,7 +165,7 @@ Promise.all([
     if (data.bskyHandle) handleInput.value = data.bskyHandle;
     if (data.bskyAppPassword) passwordInput.value = data.bskyAppPassword;
 
-    // Populate selector fields
+    // Populate selector fields with the values content.js uses (resolveSelectors)
     const resolved = resolveSelectors(data.customSelectors);
     for (const key of SELECTOR_KEYS) {
       const el = document.getElementById(`sel-${key}`);
@@ -235,6 +235,7 @@ testBtn.addEventListener("click", () => {
 
 // ─── Selector Config ─────────────────────────────────────
 
+// Save only the fields that differ from the current defaults
 saveSelectorsBtn.addEventListener("click", () => {
   const customSelectors = {};
   for (const key of SELECTOR_KEYS) {
